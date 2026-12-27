@@ -1,0 +1,17 @@
+{
+  "column_map": {
+    "X": "x",
+    "Y": "y",
+    "DBH": "dbh",
+    "HT": "ht",
+    "TREE_CODE": "code"
+  },
+  "dia_unit": "m",
+  "plot": {
+    "shape": "rectangular",
+    "center_x": 12.5,
+    "center_y": 12.5,
+    "length": 25.0,
+    "width": 25.0
+  }
+}

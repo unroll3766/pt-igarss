@@ -1,0 +1,23 @@
+{
+  "column_map": {
+    "X": "tree_x",
+    "Y": "tree_y",
+    "DBH": "DIA",
+    "HT": "HT",
+    "TREE_CODE": "SPCD"
+  },
+  "dia_unit": "cm",
+  "dia_floor": 12.7,
+  "plot": {
+    "shape": "rectangular",
+    "center_x": 18500.0,
+    "center_y": -27000.0,
+    "length": 1000.0,
+    "width": 2000.0
+  },
+  "validate_distributions": true,
+  "distribution_columns": {
+    "DBH": ["DIA_mu", "DIA_sd"],
+    "HT": ["HT_mu", "HT_sd"]
+  }
+}

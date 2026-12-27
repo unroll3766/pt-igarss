@@ -1,0 +1,32 @@
+{
+  "output_dir": "outputs/pipeline_lpy_example",
+  "pipeline": [
+    {
+      "type": "tree_list",
+      "csv": "example_list.synthetic.csv",
+      "config": "tree_list_config.example.json",
+      "max_trees": 2
+    },
+    {
+      "type": "generate",
+      "generator": "lpy",
+      "dictionary": "lpy_dictionary.example.json",
+      "params": {"seed": 1, "points_per_m2": 100}
+    },
+    {
+      "type": "terrain",
+      "plane_z": 0.0,
+      "density": 0.05,
+      "seed": 1
+    },
+    {
+      "type": "placement",
+      "seed": 1
+    },
+    {
+      "type": "trimming",
+      "clearance_tolerance": 0.25,
+      "seed": 1
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "GENERAL": {
+    "DESCRIPTION": "Fallback used when no TREE_CODE matches; generic broadleaf preset.",
+    "preset": "generic"
+  },
+  "SW": {
+    "DESCRIPTION": "Softwood/conifer: fir preset with a tunable droop and whorl count.",
+    "preset": "fir",
+    "droop": 12.0,
+    "n_whorl": 5
+  },
+  "52": {
+    "DESCRIPTION": "Example species code (e.g. FIA SPCD 52) mapped to the generic preset.",
+    "preset": "generic"
+  }
+}
