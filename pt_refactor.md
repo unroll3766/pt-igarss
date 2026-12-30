@@ -356,7 +356,7 @@ This is a naive shrub generator that models shrubs as irregular ellipsoids. The 
 1. For each shrub in the list:
    1. Draw length, width, and height uniformly from their ranges, clamped to any per-shrub constraints (e.g. MAX_WIDTH).
    2. Compute the primitive ellipsoid volume V_primitive = (4/3) x pi x (L/2) x (W/2) x (H/2).
-   3. Sample surface points: draw uniform directions on the unit sphere, scale each radius by (1 + N(0, sigma)) where sigma derives from surface complexity, clipped to [0.3, 2.0] so noise cannot create degenerate spikes or pinch the surface to zero; scale anisotropically by (L/2, W/2, H/2) and lift so the base sits at local z = 0.
+   3. Sample surface points: draw uniform directions on the unit sphere, scale each radius by (1 + N(0, sigma)) where sigma derives from surface complexity, clipped to [0.3, 2.0] so noise cannot create degenerate spikes or pinch the surface to zero; scale anisotropically by (L/2, W/2, H/2), then shift so the minimum local z is exactly 0 (equivalently, clip local z at 0 after lifting). This guarantees z_local >= 0 for every point — radial noise on bottom vertices can otherwise push them below the base plane.
    4. Estimate the noised volume V_noised (voxel occupancy of the noised surface at a fixed voxel size, or mean radial scale factor x V_primitive). Record both volumes in the shrub database.
    5. Subsample or supersample the points to match the sampling density over the ellipsoid surface area.
    6. Apply a random rotation about z in [0, 360). Meaningful only when length differs from width; record ROTATION_DEG.
@@ -384,13 +384,14 @@ This submodule merges generated shrubs into the plot scene. Unlike tree placemen
 
 1. Sort the shrub list by V_noised descending, so larger shrubs claim contested space first (deterministic given the seed).
 2. For each shrub:
-   1. Drape every point onto the DTM individually: z = z_local + DTM(x, y). Do NOT apply a single vertical offset from the base elevation as in tree placement: a single offset buries the flanks of wide shrubs on sloped terrain.
-   2. Remove points below the ground surface.
-   3. If tree exclusion was not applied at the cover stage, remove points within tree distance of any tree trunk circumference (i.e. within DBH/2 + tree distance of the trunk center, using that tree's DBH).
-   4. Shrub-shrub overlap: remove points of the current shrub that fall inside the base ellipse of an already-placed shrub (the current shrub is smaller or equal by the sort order, so it yields).
-   5. Recompute the shrub volume post-placement by voxel occupancy at the shrub voxel size; record points removed.
-   6. Zero-point guard: if a shrub retains no points, drop it from the shrub database with a warning to stderr. No shrub ever has a record without points.
-   7. Append the surviving points to the scene cloud with surface label `shrub` and the shrub's SHRUB_ID; update the shrub database and the placement log.
+   1. Clip points to the plot footprint: remove points outside the plot boundary (outside the disc for circular plots). Shrub extents can cross the boundary even when the cover submodule constrained cell centers, and points beyond the DTM's extent cannot be draped.
+   2. Drape every remaining point onto the DTM individually: z = z_local + DTM(x, y). Do NOT apply a single vertical offset from the base elevation as in tree placement: a single offset buries the flanks of wide shrubs on sloped terrain.
+   3. Remove points below the ground surface, tested against the continuous DTM rather than the sampled, jittered ground point cloud: remove points with z < DTM(x, y) - tolerance, using a small tolerance for interpolation and quantization error. Under the generator contract (z_local >= 0) this step should never fire; it is a safety net for user-provided generators that violate the contract.
+   4. If tree exclusion was not applied at the cover stage, remove points within tree distance of any tree trunk circumference (i.e. within DBH/2 + tree distance of the trunk center, using that tree's DBH).
+   5. Shrub-shrub overlap: remove points of the current shrub that fall inside the base ellipse of an already-placed shrub (the current shrub is smaller or equal by the sort order, so it yields).
+   6. Recompute the shrub volume post-placement by voxel occupancy at the shrub voxel size; record points removed.
+   7. Zero-point guard: if a shrub retains no points, drop it from the shrub database with a warning to stderr. No shrub ever has a record without points.
+   8. Append the surviving points to the scene cloud with surface label `shrub` and the shrub's SHRUB_ID; update the shrub database and the placement log.
 
 # Grass module (optional)
 
