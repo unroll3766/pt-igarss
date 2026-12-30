@@ -399,3 +399,32 @@ suites.
   skipped (30.2 s); lpy env
   `<pt-igarss-lpy-env>/bin/python -m pytest tests/ -q`: 136 passed
   (92.3 s). First occurrence on this tree.
+
+## 2026-12-27 (LPy preset tuning vs old-repo SST demo)
+
+- Template parameterization back-compat: added generic `crown_base` +
+  `profile_a/profile_b` (both presets) with legacy-preserving defaults;
+  verified baseline metrics identical pre/post refactor (n_points
+  115945/134851/19848/14363, crown_over_ht 0.655/0.656/0.317/0.317
+  unchanged) and 19/19 adapter tests passed. First occurrence.
+- Sampler root cause found via tessellated-area probe: per-shape
+  `max(1, round(area*density))` floor made leaf points track blade count
+  (~9 Extrusion slices per blade), not area (fir cylinders 84% of area
+  received 10% of points). Fixed with stochastic rounding (owner-approved
+  behavior change); post-fix fractions track area. Full suites green.
+- Preset tuning: 8 rounds against old-repo `examples/plot_demo` reference
+  (realized DBH/HT, cloud fractions, crown geometry from committed
+  outputs), 3-seed means; final params in built-in defaults +
+  `examples/sst_demo_dictionary.json`. E2E `examples/pipeline_sst_demo.json`
+  (lpy env): 4/4 generated+placed+trimmed, 1 intersection; output-file
+  metrics vs SST ref — foliage frac 0.775/0.742/0.714/0.793 vs
+  0.754/0.791/0.715/0.787; crown/HT within 0.03; crown base within 0.03;
+  realized DBH exact. Known limits: no cascading splits (single-axis
+  generic), max order 2 vs SST 3-4, conifer stem frac low (constant-radius
+  internodes vs SST taper), residual conifer branch wood (SST labels all
+  lateral points foliage), crown_base snaps to internode boundaries.
+- Test update: `test_fir_whorls_droop_and_crown_base` now passes explicit
+  droop=8.0/droop2=10.0 (was implicitly depending on old default droop=8;
+  tuned default 2.0 with branch_angle=88 lets first lateral internodes
+  rise ~2 degrees). Full suites on final tree: lpy env 136 passed
+  (114 s); main env 117 passed + 1 skipped (29 s). First occurrence.

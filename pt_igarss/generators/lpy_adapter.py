@@ -18,13 +18,17 @@ dictionary, every tree uses the generic preset's built-in defaults.
 
 - generic: stochastic spreading tree. Main-axis internode lengths are
   precomputed per tree (jittered, normalized to sum to exactly HT) and
-  embedded in the .lpy source as a LENGTHS list; each trunk node draws 0-3
-  branches with scattered rolls and per-branch angle/length jitter;
-  order-2 sub-branches; leaf sprays at every lateral node.
+  embedded in the .lpy source as a LENGTHS list; each trunk node at or above
+  crown_base draws 0-3 branches with scattered rolls and per-branch
+  angle/length jitter, lateral length following a peakable u^a (1-u)^b
+  profile (profile_a/profile_b); order-2 sub-branches; leaf sprays at every
+  lateral node. Tuned 2026-12-27 against the old-repo SST demo hardwoods.
 - fir: whorled conifer. Fixed whorls of n_whorl near-horizontal branches
-  per node with cumulative droop, conical crown (lateral length profile
-  from max at crown_base to zero at the top), bare trunk below the crown
-  base, narrow needle leaves. Structure still being tuned with the owner.
+  per node with cumulative droop, crown lateral length following a peakable
+  u^a (1-u)^b profile over the crown span (profile_a/profile_b; legacy
+  linear fall-off from the crown base when unset), bare trunk below the
+  crown base, narrow needle leaves. Tuned 2026-12-27 against the old-repo
+  SST demo conifers.
 
 Both presets are stochastic but seeded: the same seed reproduces the same
 tree exactly (rule draws via random.seed() rendered into the source;
@@ -96,62 +100,77 @@ HEIGHT_EPS_M = 1e-6  # tolerance on the crown-within-HT runtime check
 COMMON_DEFAULTS: dict[str, Any] = {
     "points_per_m2": 500.0,
     "seed": 0,
-    "flare": 1.3,  # base radius as a multiple of DBH/2
+    "flare": 1.0,  # base radius as a multiple of DBH/2; 1.0 keeps realized
+    # DBH exact when breast height falls inside the first internode
     "marker": 0.01,  # interpretation marker sphere radius, metres
     "leaf_jitter": 0.3,
     "leaf_angle": 55.0,  # leaf opening angle from the branch axis, degrees
     "leaf_angle_jitter": 15.0,
 }
 
-# Generic preset: stochastic spreading tree (proto4, owner-tuned).
+# Generic preset: stochastic spreading tree. Tuned 2026-12-27 against the
+# old-repo SST demo hardwoods (examples/plot_demo trees 001/002); per-code
+# overrides live in examples/sst_demo_dictionary.json.
 GENERIC_DEFAULTS: dict[str, Any] = {
-    "n_seg": 8,
-    "length_jitter": 0.35,
-    "w0": 0.15,  # branch-count weights for 0/1/2/3 branches per trunk node
-    "w1": 0.35,
-    "w2": 0.35,
-    "w3": 0.15,
+    "n_seg": 14,
+    "crown_base": 0.24,  # no laterals below this fraction of HT (snaps to
+    # internode boundaries); 0.0 = legacy behaviour (laterals at every node)
+    "profile_a": 1.6,  # lateral-length profile u^a (1-u)^b over the trunk,
+    "profile_b": 1.0,  # u = (age+1)/(n_seg+1); peak at u = a/(a+b).
+    # None, None = legacy age_taper formula
+    "length_jitter": 0.2,
+    "w0": 0.05,  # branch-count weights for 0/1/2/3 branches per trunk node
+    "w1": 0.10,
+    "w2": 0.30,
+    "w3": 0.55,
     "angle": 68.0,  # branch angle from vertical, degrees
     "angle_jitter": 15.0,
     "len_jitter": 0.25,  # per-branch length jitter
-    "lat_len": 0.9,  # lateral internode length as a multiple of parent length
-    "lat_rad": 0.5,
+    "lat_len": 0.82,  # lateral internode length as a multiple of parent length
+    "lat_rad": 0.65,
     "lat_taper": 0.7,
     "main_taper": 0.8,
-    "age_taper": 0.65,  # lateral length reduction per unit of node age
+    "age_taper": 0.65,  # legacy lateral length reduction (used only when
+    # profile_a/profile_b are None)
     "lat_seg": 3,
     "order2_len_frac": 0.6,
     "order2_angle": 50.0,
-    "lat_rad2": 0.5,
+    "lat_rad2": 0.6,
     "lat2_seg": 1,
     "lat_taper2": 0.7,
-    "leaf_size_frac": 0.045,  # leaf length as a fraction of HT
+    "leaf_size_frac": 0.020,  # leaf length as a fraction of HT
     "leaf_width_factor": 1.0,
 }
 
-# Fir preset: whorled conifer (proto3; structure still being tuned).
+# Fir preset: whorled conifer. Tuned 2026-12-27 against the old-repo SST demo
+# conifers (examples/plot_demo tree 003; tree 004 overrides in
+# examples/sst_demo_dictionary.json).
 FIR_DEFAULTS: dict[str, Any] = {
-    "n_seg": 10,
-    "crown_base": 0.25,  # no whorls below this fraction of HT
-    "crown_radius_frac": 0.16,  # max lateral length as a fraction of HT
-    "n_whorl": 4,
-    "whorl_prob": 0.9,
+    "n_seg": 13,
+    "crown_base": 0.30,  # no whorls below this fraction of HT (snaps to
+    # internode boundaries)
+    "profile_a": 0.25,  # lateral-length profile u^a (1-u)^b over the crown,
+    "profile_b": 1.0,  # u = (rel-crown_base)/(1-crown_base); None, None =
+    # legacy linear fall-off from the crown base
+    "crown_radius_frac": 0.14,  # max lateral length as a fraction of HT
+    "n_whorl": 8,
+    "whorl_prob": 1.0,
     "branch_angle": 88.0,  # near-horizontal, degrees from vertical
     "angle_jitter": 8.0,
     "roll_jitter": 15.0,
     "lat_seg": 2,
-    "lat_rad": 0.35,
+    "lat_rad": 0.07,
     "lat_taper": 0.75,
-    "main_taper": 0.78,
+    "main_taper": 0.92,
     "order2_len_frac": 0.5,
     "order2_angle": 55.0,
-    "lat_rad2": 0.5,
+    "lat_rad2": 0.12,
     "lat2_seg": 1,
     "lat_taper2": 0.7,
-    "droop": 8.0,  # cumulative downward pitch per lateral internode, degrees
-    "droop2": 10.0,
-    "leaf_size_frac": 0.012,  # needles: small fraction of HT
-    "leaf_width_factor": 0.35,  # narrow blades
+    "droop": 2.0,  # cumulative downward pitch per lateral internode, degrees
+    "droop2": 3.0,
+    "leaf_size_frac": 0.024,  # needles: small fraction of HT
+    "leaf_width_factor": 0.4,  # narrow blades
 }
 
 PRESET_DEFAULTS = {"generic": GENERIC_DEFAULTS, "fir": FIR_DEFAULTS}
@@ -188,26 +207,29 @@ production:
 Apex(age, l, r, order) :
     if order == 0:
         if age < {n_seg}:
-            nb = random.choices([0, 1, 2, 3], weights=[{w0}, {w1}, {w2}, {w3}])[0]
-            ll = l * {lat_len} * (1 - {age_taper} * age / {n_seg})
-            r1 = random.uniform(0.0, 360.0)
-            r2 = r1 + random.uniform(120.0, 240.0)
-            r3 = r1 + random.uniform(100.0, 140.0)
-            r4 = r1 + random.uniform(220.0, 260.0)
-            a1 = {angle} + random.uniform(-{angle_jitter}, {angle_jitter})
-            a2 = {angle} + random.uniform(-{angle_jitter}, {angle_jitter})
-            a3 = {angle} + random.uniform(-{angle_jitter}, {angle_jitter})
-            l1 = ll * random.uniform(1 - {len_jitter}, 1 + {len_jitter})
-            l2 = ll * random.uniform(1 - {len_jitter}, 1 + {len_jitter})
-            l3 = ll * random.uniform(1 - {len_jitter}, 1 + {len_jitter})
-            if nb == 0:
-                produce Internode(l, r, 0) Apex(age + 1, LENGTHS[age + 2], r * {main_taper}, 0)
-            elif nb == 1:
-                produce [/(r1) +(a1) Apex(0, l1, r * {lat_rad}, 1)] Internode(l, r, 0) Apex(age + 1, LENGTHS[age + 2], r * {main_taper}, 0)
-            elif nb == 2:
-                produce [/(r1) +(a1) Apex(0, l1, r * {lat_rad}, 1)] [/(r2) +(a2) Apex(0, l2, r * {lat_rad}, 1)] Internode(l, r, 0) Apex(age + 1, LENGTHS[age + 2], r * {main_taper}, 0)
+            if (age + 1) / {n_seg_plus_1} >= {crown_base}:
+                nb = random.choices([0, 1, 2, 3], weights=[{w0}, {w1}, {w2}, {w3}])[0]
+                ll = {ll_expr}
+                r1 = random.uniform(0.0, 360.0)
+                r2 = r1 + random.uniform(120.0, 240.0)
+                r3 = r1 + random.uniform(100.0, 140.0)
+                r4 = r1 + random.uniform(220.0, 260.0)
+                a1 = {angle} + random.uniform(-{angle_jitter}, {angle_jitter})
+                a2 = {angle} + random.uniform(-{angle_jitter}, {angle_jitter})
+                a3 = {angle} + random.uniform(-{angle_jitter}, {angle_jitter})
+                l1 = ll * random.uniform(1 - {len_jitter}, 1 + {len_jitter})
+                l2 = ll * random.uniform(1 - {len_jitter}, 1 + {len_jitter})
+                l3 = ll * random.uniform(1 - {len_jitter}, 1 + {len_jitter})
+                if nb == 0:
+                    produce Internode(l, r, 0) Apex(age + 1, LENGTHS[age + 2], r * {main_taper}, 0)
+                elif nb == 1:
+                    produce [/(r1) +(a1) Apex(0, l1, r * {lat_rad}, 1)] Internode(l, r, 0) Apex(age + 1, LENGTHS[age + 2], r * {main_taper}, 0)
+                elif nb == 2:
+                    produce [/(r1) +(a1) Apex(0, l1, r * {lat_rad}, 1)] [/(r2) +(a2) Apex(0, l2, r * {lat_rad}, 1)] Internode(l, r, 0) Apex(age + 1, LENGTHS[age + 2], r * {main_taper}, 0)
+                else:
+                    produce [/(r1) +(a1) Apex(0, l1, r * {lat_rad}, 1)] [/(r2) +(a2) Apex(0, l2, r * {lat_rad}, 1)] [/(r3) +(a3) Apex(0, l3, r * {lat_rad}, 1)] Internode(l, r, 0) Apex(age + 1, LENGTHS[age + 2], r * {main_taper}, 0)
             else:
-                produce [/(r1) +(a1) Apex(0, l1, r * {lat_rad}, 1)] [/(r2) +(a2) Apex(0, l2, r * {lat_rad}, 1)] [/(r3) +(a3) Apex(0, l3, r * {lat_rad}, 1)] Internode(l, r, 0) Apex(age + 1, LENGTHS[age + 2], r * {main_taper}, 0)
+                produce Internode(l, r, 0) Apex(age + 1, LENGTHS[age + 2], r * {main_taper}, 0)
         else:
             produce Done
     elif order == 1:
@@ -252,8 +274,7 @@ Apex(age, l, r, order) :
         if age < {n_seg}:
             rel = (age + 1) / {n_seg_plus_1}
             if rel >= {crown_base} and random.random() < {whorl_prob}:
-                prof = (1 - rel) / (1 - {crown_base})
-                ll = prof * {max_len} / {lat_seg}
+                ll = {ll_expr}
                 a = {branch_angle} + random.uniform(-{angle_jitter}, {angle_jitter})
 {whorl_preamble}
                 produce {whorl} Internode(l, r, 0) Apex(age + 1, l, r * {main_taper}, 0)
@@ -297,6 +318,48 @@ def _format_template(template: str, values: dict[str, Any]) -> str:
     )
 
 
+def _profile_norm(a: float, b: float) -> float:
+    """Peak value of u^a (1-u)^b on [0, 1]; 1 when a or b is zero."""
+    if a <= 0.0 or b <= 0.0:
+        return 1.0
+    u = a / (a + b)
+    return float(u**a * (1.0 - u) ** b)
+
+
+def _generic_ll_expr(q: dict[str, Any], n_seg: int) -> str:
+    """Lateral-length expression for the generic template's order-0 rule.
+
+    Legacy path (profile_a/profile_b unset) reproduces the owner-tuned
+    proto4 formula exactly; the profile path peaks the lateral length at
+    u = a/(a+b) of the trunk, u = (age+1)/(n_seg+1).
+    """
+    a, b = q.get("profile_a"), q.get("profile_b")
+    if a is None or b is None:
+        return f"l * {q['lat_len']!r} * (1 - {q['age_taper']!r} * age / {n_seg})"
+    a, b = float(a), float(b)
+    u = f"((age + 1) / {n_seg + 1})"
+    prof = f"(({u} ** {a!r}) * ((1 - {u}) ** {b!r})) / {_profile_norm(a, b)!r}"
+    return f"l * {q['lat_len']!r} * {prof}"
+
+
+def _fir_ll_expr(q: dict[str, Any]) -> str:
+    """Lateral-length expression for the fir template's order-0 rule.
+
+    References the template's `rel` local. Legacy path (profile_a/profile_b
+    unset) reproduces the linear fall-off from the crown base exactly; the
+    profile path peaks at u = a/(a+b) of the crown span.
+    """
+    a, b = q.get("profile_a"), q.get("profile_b")
+    crown_base = float(q["crown_base"])
+    if a is None or b is None:
+        prof = f"((1 - rel) / (1 - {crown_base!r}))"
+    else:
+        a, b = float(a), float(b)
+        u = f"((rel - {crown_base!r}) / (1 - {crown_base!r}))"
+        prof = f"(({u} ** {a!r}) * ((1 - {u}) ** {b!r})) / {_profile_norm(a, b)!r}"
+    return f"{prof} * {float(q['max_len'])!r} / {int(q['lat_seg'])}"
+
+
 def _render_generic(ht: float, dbh: float, p: dict[str, Any]) -> str:
     """Render the generic template; precomputes the jittered LENGTHS list."""
     q = dict(p)
@@ -310,6 +373,9 @@ def _render_generic(ht: float, dbh: float, p: dict[str, Any]) -> str:
     q["lengths"] = repr([round(float(v), 9) for v in lengths])
     q["r0"] = dbh / 2.0 * q["flare"]
     q["leaf_size"] = q["leaf_size_frac"] * ht
+    q["n_seg_plus_1"] = n_seg + 1
+    q["crown_base"] = float(q["crown_base"])
+    q["ll_expr"] = _generic_ll_expr(q, n_seg)
     return _format_template(GENERIC_TEMPLATE, q)
 
 
@@ -323,6 +389,7 @@ def _render_fir(ht: float, dbh: float, p: dict[str, Any]) -> str:
     q["leaf_size"] = q["leaf_size_frac"] * ht
     q["max_len"] = q["crown_radius_frac"] * ht
     q["n_seg_plus_1"] = n_seg + 1
+    q["ll_expr"] = _fir_ll_expr(q)
     # produce in a loop does not concatenate, so whorl brackets and their
     # roll locals are rendered literally into the rule body.
     preamble_lines = []
@@ -381,13 +448,24 @@ def _tessellate(shape: Any) -> tuple[np.ndarray, np.ndarray]:
 def _sample_surface(
     rng: np.random.Generator, verts: np.ndarray, idx: np.ndarray, density: float
 ) -> np.ndarray:
-    """Sample points uniformly per unit area on a tessellated surface."""
+    """Sample points uniformly per unit area on a tessellated surface.
+
+    Expected point count equals area x density exactly (stochastic
+    rounding: floor plus a Bernoulli draw on the fractional part). There is
+    no per-shape minimum, so tiny shapes (e.g. leaf-blade slices) are not
+    over-sampled relative to their area.
+    """
     a, b, c = verts[idx[:, 0]], verts[idx[:, 1]], verts[idx[:, 2]]
     areas = 0.5 * np.linalg.norm(np.cross(b - a, c - a), axis=1)
     total = float(areas.sum())
     if total <= 0:
         return np.empty((0, 3))
-    count = max(1, int(round(total * density)))
+    expected = total * density
+    count = int(np.floor(expected))
+    if rng.random() < expected - count:
+        count += 1
+    if count == 0:
+        return np.empty((0, 3))
     choice = rng.choice(len(areas), size=count, p=areas / total)
     u = rng.uniform(size=count)
     v = rng.uniform(size=count)

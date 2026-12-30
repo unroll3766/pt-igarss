@@ -30,8 +30,10 @@ and the verification log; `pt_refactor.md` is the design doc.
   (deferred 2026-12-26; loader currently rejects non-scalars).
 - [ ] Dictionary editor tool (old repo's `param_editor.py` is the model:
   derive-from-tree-list, cell edit, 3D preview, save JSON).
-- [ ] Fir preset structure tuning (branch spacing variability, foliage
-  density, more droop).
+- [x] Fir preset structure tuning (branch spacing variability, foliage
+  density, more droop) — done 2026-12-27: generic + fir presets tuned
+  against the old-repo SST demo; see `examples/sst_demo_dictionary.json`
+  and `tests/CHECKLOG.md`. Known structural limits recorded there.
 - [ ] Semantic surface codes (`ground=0…foliage=3`) still provisional.
 
 ## Open review findings (register in tests/CHECKLOG.md)

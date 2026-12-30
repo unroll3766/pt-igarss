@@ -1,0 +1,17 @@
+{
+  "column_map": {
+    "TREE_UID": "TREE_UID",
+    "X": "X",
+    "Y": "Y",
+    "DBH": "DBH",
+    "HT": "HT",
+    "TREE_CODE": "TREE_CODE"
+  },
+  "dia_unit": "m",
+  "plot": {
+    "shape": "circular",
+    "center_x": 15.0,
+    "center_y": 15.0,
+    "radius": 15.0
+  }
+}

@@ -174,7 +174,10 @@ def test_generic_internode_lengths_varied_and_sum_to_ht() -> None:
 
 def test_fir_whorls_droop_and_crown_base() -> None:
     tree = make_tree(tree_code="FIR", ht=15.0, dbh=0.40)
-    params = {**SMALL_FIR, "crown_base": 0.25}
+    # Explicit droop: this test pins the droop mechanism, not the tuned
+    # defaults (at the tuned droop=2.0 with branch_angle=88 the first
+    # lateral internode rises slightly above horizontal).
+    params = {**SMALL_FIR, "crown_base": 0.25, "droop": 8.0, "droop2": 10.0}
     result = generate(tree, dictionary=FIR_DICT, **params)
     assert result.status == STATUS_SUCCESS, result.message
     skel = result.skeleton

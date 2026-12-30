@@ -15,8 +15,10 @@ an agnostic contract, parameterized per tree code by a user-supplied
 tree-code dictionary; the bundled stub exists to exercise the framework,
 and an LPy adapter with stochastic generic + fir presets (foliage
 included) drives an external openalea.lpy install (dedicated env, see
-below). Not yet built: DTM terrain, plot database, further generator
-adapters; fir preset structure and trimming spatial indexing are open.
+below); both presets were tuned 2026-12-27 against the old-repo SST demo
+(see `examples/pipeline_sst_demo.json` and `examples/sst_demo_dictionary.json`).
+Not yet built: DTM terrain, plot database, further generator
+adapters; trimming spatial indexing is open.
 
 ## Environment
 
