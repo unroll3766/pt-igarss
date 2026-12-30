@@ -242,20 +242,21 @@ Tree skeletons are necessary in order to run this step. We use branch length, HT
    5. Broad phase: before the exact tests, skip tree pairs whose bounding boxes (padded by each tree's maximum element radius) do not overlap.
 2. Sort the trees in ascending order of height and DBH  
    1. df \= df.sample(frac=1).sort\_values(\["HT", "DBH"\], ascending=True, kind="stable")  
-3. Assign every point and skeleton part TRIMMED=FALSE  
-4. For each tree  
-   1. Check if any part of the tree intersects with other trees. Parts with TRIMMED=TRUE are excluded from intersection.  
-   2. When parts from two different trees intersect, points from one of the trees are flagged TRIMMED=TRUE. Rules for trim selection  
-      1. When points are flagged for trimming, find the nearest joint before the collision. Any points connected to that joint are trimmed.  
-      2. If two branches intersect, the one with the shortest branch length (measured as maximum length of connected segments from an intersecting point back to trunk) is trimmed. In the case of a tie, randomly select a branch to cut.  
-      3. If a branch intersects with a trunk, the branch is trimmed.  
-      4. If two trunks intersect, the trunk with the shortest skeletal length is trimmed. In the case of a tie, select the trunk associated with the higher Tree ID to cut.  
+3. Assign every skeleton element TRIMMED=FALSE. Trim decisions are made on skeleton elements only — points are never flagged directly; they are removed transitively in step 5.  
+4. For each tree in the sorted order  
+   1. Test its live elements against the live elements of every other tree, using the capsule test from step 1. Elements with TRIMMED=TRUE are excluded from all further tests.  
+   2. When elements from two different trees intersect, resolve that pair's contacts deepest interpenetration first — depth = (r\_a + r\_b + contact tolerance) - distance, descending — so the most significant overlap is decisive, and skip any contact involving an element already trimmed by an earlier resolution. For each contact, select the losing element by these rules:  
+      1. If two branches intersect, the one with the shortest branch length (measured as maximum length of connected segments from an intersecting point back to trunk) loses. In the case of a tie, randomly select a branch to cut.  
+      2. If a branch intersects with a trunk, the branch loses.  
+      3. If two trunks intersect, the trunk with the shortest skeletal length loses. In the case of a tie, select the trunk associated with the higher Tree ID to cut.  
+      4. Trim the losing element and everything distal to it (its entire subtree).  
       5. Log the intersection results (TREE\_UID\_1, TREE\_UID\_2, BRANCH\_UID\_1, BRANCH\_UID\_2, TRIMMED\_TREE)  to INTERSECTIONS\_LOG.json  
 5. A new loop after all trees are checked for trimming. For each tree:  
-   1. Remove parts of tree skeleton associated with trimmed points and save the trimmed skeleton to OUTPUT\_DIR/INDIVIDUAL\_TREE\_SKELETONS\_DIR/TRIMMED  
-   2. Remove trimmed points from the point cloud and save the trimmed points to OUTPUT\_DIR/INDIVIDUAL\_TREES\_DIR/TRIMMED  
-   3. Save its metadata to OUTPUT\_DIR/INDIVIDUAL\_TREES\_TRIMMED.parquet  
-   4. Log the trimming results (TREE\_UID, \# of points removed, BRANCH\_UIDs removed) to OUTPUT\_DIR/TRIMMED\_LOG.json  
+   1. Assign every point to its nearest skeleton element, respecting the surface class: trunk/stem points are matched against trunk elements only, and foliage points against branch elements only. This reflects how the points were sampled — trimming a stem must not delete canopy, and trimming a branch must not delete stem points. Points of any other class are left unassigned. Note that a point's fate follows its nearest element, not true containment.  
+   2. Remove every point whose assigned element is trimmed (unassigned points are kept) and save the trimmed points to OUTPUT\_DIR/INDIVIDUAL\_TREES\_DIR/TRIMMED  
+   3. Remove the trimmed elements from the tree skeleton and save the trimmed skeleton to OUTPUT\_DIR/INDIVIDUAL\_TREE\_SKELETONS\_DIR/TRIMMED  
+   4. Save its metadata to OUTPUT\_DIR/INDIVIDUAL\_TREES\_TRIMMED.parquet  
+   5. Log the trimming results (TREE\_UID, \# of points removed, BRANCH\_UIDs removed) to OUTPUT\_DIR/TRIMMED\_LOG.json  
 6. Create a copy of OUTPUT\_DIR/PLOT\_DIR/PLOT\_GROUND.laz  
 7. For each tree in OUTPUT\_DIR/INDIVIDUAL\_TREES\_DIR/TRIMMED/  
    1. Insert the tree’s point cloud into the scene so that the bottom of the tree is at Z, centered at X, Y  
