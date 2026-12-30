@@ -208,13 +208,14 @@ A point cloud containing ground points for later tree placement
 
 ## Tree trimming submodule (optional)
 
-Tree skeletons are necessary in order to run this step. We use branch length, HT, and DBH to proxy tree age. Shorter branches are considered younger than longer branches. Shorter trees are considered younger than taller trees. Thinner trees are considered younger than thicker trees. In the event of an intersection, younger growth is trimmed before older growth.
+Tree skeletons are necessary for a tree to be trimmed; a tree without a skeleton passes through untrimmed. We use branch length, HT, and DBH to proxy tree age. Shorter branches are considered younger than longer branches. Shorter trees are considered younger than taller trees. Thinner trees are considered younger than thicker trees. In the event of an intersection, younger growth is trimmed before older growth.
 
 ### Inputs
 
 1. A directory of individual tree model point clouds (OUTPUT\_DIR/INDIVIDUAL\_TREES\_DIR/RAW or OUTPUT\_DIR/INDIVIDUAL\_TREES\_DIR/PLACED from Tree Generator Module)  
 2. Tree database (OUTPUT\_DIR/INDIVIDUAL\_TREES\_RAW.parquet or OUTPUT\_DIR/INDIVIDUAL\_TREES\_PLACED.parquet )  
-3. Collision parameters (used in pseudocode step 1): contact tolerance (additive clearance in meters, default 0.0) and branch radius fraction (default 0.10, used only as a fallback when the skeleton carries no radii)
+3. Collision parameters (used in pseudocode step 1): contact tolerance (additive clearance in meters, default 0.0) and branch radius fraction (default 0.10, used only as a fallback when the skeleton carries no radii)  
+4. A directory of individual tree skeletons (OUTPUT\_DIR/INDIVIDUAL\_TREE\_SKELETONS\_DIR/RAW or OUTPUT\_DIR/INDIVIDUAL\_TREE\_SKELETONS\_DIR/PLACED). Required for a tree to be trimmed; trees without a skeleton pass through untrimmed
 
 ### Outputs
 
@@ -243,7 +244,7 @@ Tree skeletons are necessary in order to run this step. We use branch length, HT
 2. Sort the trees in ascending order of height and DBH  
    1. df \= df.sample(frac=1).sort\_values(\["HT", "DBH"\], ascending=True, kind="stable")  
 3. Assign every skeleton element TRIMMED=FALSE. Trim decisions are made on skeleton elements only — points are never flagged directly; they are removed transitively in step 5.  
-4. For each tree in the sorted order  
+4. For each tree in the sorted order (a tree without a skeleton is skipped — it passes through untrimmed and all its points are kept)  
    1. Test its live elements against the live elements of every other tree, using the capsule test from step 1. Elements with TRIMMED=TRUE are excluded from all further tests.  
    2. When elements from two different trees intersect, resolve that pair's contacts deepest interpenetration first — depth = (r\_a + r\_b + contact tolerance) - distance, descending — so the most significant overlap is decisive, and skip any contact involving an element already trimmed by an earlier resolution. For each contact, select the losing element by these rules:  
       1. If two branches intersect, the one with the shortest branch length (measured as maximum length of connected segments from an intersecting point back to trunk) loses. In the case of a tie, randomly select a branch to cut.  
@@ -251,8 +252,8 @@ Tree skeletons are necessary in order to run this step. We use branch length, HT
       3. If two trunks intersect, the trunk with the shortest skeletal length loses. In the case of a tie, select the trunk associated with the higher Tree ID to cut.  
       4. Trim the losing element and everything distal to it (its entire subtree).  
       5. Log the intersection results (TREE\_UID\_1, TREE\_UID\_2, BRANCH\_UID\_1, BRANCH\_UID\_2, TRIMMED\_TREE)  to INTERSECTIONS\_LOG.json  
-5. A new loop after all trees are checked for trimming. For each tree:  
-   1. Assign every point to its nearest skeleton element, respecting the surface class: trunk/stem points are matched against trunk elements only, and foliage points against branch elements only. This reflects how the points were sampled — trimming a stem must not delete canopy, and trimming a branch must not delete stem points. Points of any other class are left unassigned. Note that a point's fate follows its nearest element, not true containment.  
+5. A new loop after all trees are checked for trimming. For each tree (a tree without a skeleton keeps all its points and writes no trimmed skeleton):  
+   1. Assign every point to its nearest skeleton element, respecting the surface class: trunk/stem points are matched against trunk elements only, and branch and foliage points against branch elements only. This reflects how the points were sampled — trimming a stem must not delete canopy or branch points, and trimming a branch must not delete stem points. Points of any other class are left unassigned. Note that a point's fate follows its nearest element, not true containment.  
    2. Remove every point whose assigned element is trimmed (unassigned points are kept) and save the trimmed points to OUTPUT\_DIR/INDIVIDUAL\_TREES\_DIR/TRIMMED  
    3. Remove the trimmed elements from the tree skeleton and save the trimmed skeleton to OUTPUT\_DIR/INDIVIDUAL\_TREE\_SKELETONS\_DIR/TRIMMED  
    4. Save its metadata to OUTPUT\_DIR/INDIVIDUAL\_TREES\_TRIMMED.parquet  
