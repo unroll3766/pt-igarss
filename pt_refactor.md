@@ -79,8 +79,8 @@ Everything is stored in OUTPUT\_DIR, with the following:
 5. OUTPUT\_DIR/GENERATOR\_LOG.json  
    1. Keeps a record for each tree, with the following key:values  
    2. “TREE\_UID”: tree’s UID  
-   3. “TREE\_GENERATOR”: Generator used (e.g. “SPEEDTREE” or “SIMPLESYNTHTREE”  
-   4. “GENERATOR\_CALL: Call sent to generator  
+   3. “TREE\_GENERATOR”: Generator used (e.g. “SPEEDTREE” or “SIMPLESYNTHTREE”)  
+   4. “GENERATOR\_CALL”: Call sent to generator  
    5. “STATUS”: Result of the tree (“ERROR” or “SUCCESS”)
 
 Notes: User provides their own tree generator (e.g. SimpleSynthTree, SpeedTree, etc.)
@@ -94,12 +94,12 @@ Notes: User provides their own tree generator (e.g. SimpleSynthTree, SpeedTree, 
    4. Call tree generator module with parameters  
    5. Save generated tree cloud to OUTPUT\_DIR/INDIVIDUAL\_TREES\_DIR/RAW/TREE\_UID.laz  
    6. Save its metadata to OUTPUT\_DIR/INDIVIDUAL\_TREES\_RAW.parquet  
-   7. Save tree skeleton (optional) to OUTPUT\_DIR/INDIVIDUAL\_TREE\_SKELETONS\_DIR/TREE\_UID.json  
+   7. Save tree skeleton (optional) to OUTPUT\_DIR/INDIVIDUAL\_TREE\_SKELETONS\_DIR/TREE\_UID.swc  
    8. Append tree generator call (tree UID, output path, parameters used) to OUTPUT\_DIR/GENERATOR\_LOG.json  
 2. Create an empty scene with a bounding box that contains the chosen plot shape and size  
 3. For each tree in OUTPUT\_DIR/INDIVIDUAL\_TREES\_DIR/RAW/  
-   1. Insert the tree’s point cloud into the ground scene so that the bottom of the tree is at Z, centered at X, Y  
-4. Save the scene as OUTPUT\_DIR/PLOT/PLOT\_RAW.laz
+   1. Insert the tree’s point cloud into the scene so that the bottom of the tree is at Z, centered at X, Y  
+4. Save the scene as OUTPUT\_DIR/PLOT\_DIR/PLOT\_RAW.laz
 
 ## SimpleSynthTree submodule
 
@@ -123,7 +123,7 @@ First column is required attributes, second column is example value.
 | MIN\_CAN\_HT\_HI | 0.5 |
 | MAX\_CAN\_W | 7 |
 | MAX\_CAN\_W\_HT\_LO | 0.2 |
-| MAX\_CAN\_W\_HT\_HT | 0.8 |
+| MAX\_CAN\_W\_HT\_HI | 0.8 |
 | TOP\_DIST | 2.5 |
 | MID\_DIST | 0.5 |
 | FP\_RAND\_HT | 0.5 |
@@ -153,7 +153,7 @@ User declines a DTM (all objects placed on a flat plane)
 
 A point cloud containing ground points for later tree placement
 
-### Psuedocode
+### Pseudocode
 
 1. Create an empty scene with a bounding box that contains the chosen plot shape and size  
 2. Load the DTM  
@@ -164,7 +164,7 @@ A point cloud containing ground points for later tree placement
 3. Sample the DTM with GROUND\_DENSITY to create ground points.  
 4. Adjust ground points with HORIZONTAL\_JITTER  
 5. Adjust ground points with VERTICAL\_JITTER   
-6. Save the scene as OUTPUT\_DIR/PLOT/PLOT\_GROUND.laz
+6. Save the scene as OUTPUT\_DIR/PLOT\_DIR/PLOT\_GROUND.laz
 
 # Plot generator module
 
@@ -176,7 +176,7 @@ A point cloud containing ground points for later tree placement
 | :---- | :---- | :---- | :---- |
 | IN\_TREE\_DIR | string (filepath) | Required. Input directory with individual tree point clouds. Directory must contain files ending in .las and/or .laz | OUTPUT\_DIR/INDIVIDUAL\_TREES\_DIR/RAW |
 | IN\_TREE\_DATA | string (filepath) | Required. An input tree database stored as a .parquet. | OUTPUT\_DIR/INDIVIDUAL\_TREES\_RAW.parquet |
-| DTM\_PATH | string (filepath) | Required. A point cloud with sampled ground points (a ground plane if user does not specify). The point cloud should only contain ground points and end in .las or .laz | OUTPUT\_DIR/PLOT/PLOT\_GROUND.laz |
+| DTM\_PATH | string (filepath) | Required. A point cloud with sampled ground points (a ground plane if user does not specify). The point cloud should only contain ground points and end in .las or .laz | OUTPUT\_DIR/PLOT\_DIR/PLOT\_GROUND.laz |
 | IN\_TREE\_SKELETON\_DIR | string (filepath) | Optional. Input directory with individual tree skeletons. Directory must contain files ending in .swc | OUTPUT\_DIR/INDIVIDUAL\_TREE\_SKELETONS\_DIR/RAW |
 
 ### Outputs
@@ -184,39 +184,27 @@ A point cloud containing ground points for later tree placement
 | Variable name | Type | Description | Example |
 | :---- | :---- | :---- | :---- |
 | OUT\_TREE\_DIR | string (filepath) | Required. Output directory where placed trees will be stored. Trees are labelled TREE\_UID\_PLACED.laz | OUTPUT\_DIR/INDIVIDUAL\_TREES\_DIR/PLACED |
-| OUT\_TREE\_DATA | string (filepath) | Required. Output tree database stored as a .parquet. | OUTPUT\_DIR/INDIVIDUAL\_TREES\_PLACED.parquet |
+| OUT\_TREE\_DATA | string (filepath) | Required. Output tree database stored as a .parquet (required/optional columns TBD). | OUTPUT\_DIR/INDIVIDUAL\_TREES\_PLACED.parquet |
 | OUT\_TREE\_SKELETON\_DIR | string (filepath) | Optional. Output directory where placed tree skeletons will be stored. Tree skeletons are labelled TREE\_UID\_PLACED.swc | OUTPUT\_DIR/INDIVIDUAL\_TREE\_SKELETONS\_DIR/PLACED |
+| OUT\_PLOT\_CLOUD | string (filepath) | Required. The plot scene cloud: ground points plus the placed trees. | OUTPUT\_DIR/PLOT\_DIR/PLOT\_PLACED.laz |
 | OUTPUT\_DIR/PLACEMENT\_LOG.json | string (filepath) | Optional. A JSON log file describing the placement applied to each tree. | OUTPUT\_DIR/PLACEMENT\_LOG.json |
-
-2. OUTPUT\_DIR/INDIVIDUAL\_TREES\_DIR/PLACED  
-   1. A directory that contains the .LAZ file for every shifted generated tree labelled (TREE\_UID\_PLACED.laz)  
-3. OUTPUT\_DIR/INDIVIDUAL\_TREES\_PLACED.parquet  
-   1. A database file that contains one row for every shifted generated tree  
-   2. Required columns:  
-   3. Optional columns:  
-4. OUTPUT\_DIR/INDIVIDUAL\_TREE\_SKELETONS\_DIR/PLACED  
-   1. a directory of individual tree skeletons (optional)  
-   2. See notes on tree skeleton format  
-   3. TBD If the provided tree generator module cannot export tree skeletons, user can create their own using a tree skeleton submodule.  
-5. OUTPUT\_DIR/PLACEMENT\_LOG.json  
-6. OUTPUT\_DIR/PLOT/PLOT\_PLACED.laz
 
 ### Pseudocode
 
 1. For each tree in tree database:  
    1. Intersect the base of the tree (circle best fitting the base of the tree centered on the tree’s x,y) with the DTM and find the lowest elevation value  
-   2. Vertically offset all points belonging to the tree by the lowest elevation value (e.g. if tree’s natural z range is \[0,10\] and the lowest elevation value is 500, the tree is offset to \[500, 510\]  
+   2. Vertically offset all points belonging to the tree by the lowest elevation value (e.g. if tree’s natural z range is \[0,10\] and the lowest elevation value is 500, the tree is offset to \[500, 510\])  
    3. Insert the tree’s individual point cloud into the scene. Randomly rotate it from \[0,360)  
    4. Any tree points lying below the ground (the DTM surface, tested against the continuous DTM as in shrub placement) are trimmed.  
    5. Save the shifted and trimmed version of the tree point cloud to OUTPUT\_DIR/INDIVIDUAL\_TREES\_DIR/PLACED  
    6. Save its metadata to OUTPUT\_DIR/INDIVIDUAL\_TREES\_PLACED.parquet  
    7. If applicable, save the placed version of the tree skeleton to OUTPUT\_DIR/INDIVIDUAL\_TREE\_SKELETONS\_DIR/PLACED  
-      1. If the base of the tree is uneven after the terrain trimming, represent as an truncated cylinder.  
+      1. If the base of the tree is uneven after the terrain trimming, represent as a truncated cylinder.  
    8. Append tree placement call (rotation applied, z shift, points removed) to OUTPUT\_DIR/PLACEMENT\_LOG.json  
-2. Create a copy of OUTPUT\_DIR/PLOT/PLOT\_GROUND.laz  
+2. Create a copy of OUTPUT\_DIR/PLOT\_DIR/PLOT\_GROUND.laz  
 3. For each tree in OUTPUT\_DIR/INDIVIDUAL\_TREES\_DIR/PLACED/  
-   1. Insert the tree’s point cloud into the ground scene so that the bottom of the tree is at Z, centered at X, Y  
-4. Save the scene as OUTPUT\_DIR/PLOT/PLOT\_PLACED.laz
+   1. Insert the tree’s point cloud into the scene so that the bottom of the tree is at Z, centered at X, Y  
+4. Save the scene as OUTPUT\_DIR/PLOT\_DIR/PLOT\_PLACED.laz
 
 ## Tree trimming submodule (optional)
 
@@ -241,7 +229,7 @@ Tree skeletons are necessary in order to run this step. We use branch length, HT
    3. If the provided tree generator module cannot export tree skeletons, user can create their own using a tree skeleton submodule.  
 4. OUTPUT\_DIR/INTERSECTIONS\_LOG.json  
 5. OUTPUT\_DIR/TRIMMED\_LOG.json  
-6. OUTPUT\_DIR/PLOT/PLOT\_TRIMMED.laz
+6. OUTPUT\_DIR/PLOT\_DIR/PLOT\_TRIMMED.laz
 
 ### Pseudocode
 
@@ -262,10 +250,10 @@ Tree skeletons are necessary in order to run this step. We use branch length, HT
    2. Remove trimmed points from the point cloud and save the trimmed points to OUTPUT\_DIR/INDIVIDUAL\_TREES\_DIR/TRIMMED  
    3. Save its metadata to OUTPUT\_DIR/INDIVIDUAL\_TREES\_TRIMMED.parquet  
    4. Log the trimming results (TREE\_UID, \# of points removed, BRANCH\_UIDs removed) to OUTPUT\_DIR/TRIMMED\_LOG.json  
-6. Create a copy of OUTPUT\_DIR/PLOT/PLOT\_GROUND.laz  
+6. Create a copy of OUTPUT\_DIR/PLOT\_DIR/PLOT\_GROUND.laz  
 7. For each tree in OUTPUT\_DIR/INDIVIDUAL\_TREES\_DIR/TRIMMED/  
-   1. Insert the tree’s point cloud into the ground scene so that the bottom of the tree is at Z, centered at X, Y  
-8. Save the scene as OUTPUT\_DIR/PLOT/PLOT\_TRIMMED.laz
+   1. Insert the tree’s point cloud into the scene so that the bottom of the tree is at Z, centered at X, Y  
+8. Save the scene as OUTPUT\_DIR/PLOT\_DIR/PLOT\_TRIMMED.laz
 
 ## Plot database generator submodule
 
@@ -280,7 +268,7 @@ The plot database generator takes the most recent results from the prior submodu
 
 Outputs:
 
-1. OUTPUT\_DIR/PLOT/PLOT.parquet  
+1. OUTPUT\_DIR/PLOT\_DIR/PLOT.parquet  
    1. Required rows: plot shape, plot size, plot center  
    2. Optional rows:
 
@@ -360,8 +348,8 @@ This is a naive shrub generator that models shrubs as irregular ellipsoids. The 
    2. Compute the primitive ellipsoid volume V_primitive = (4/3) x pi x (L/2) x (W/2) x (H/2).
    3. Sample surface points: draw uniform directions on the unit sphere, scale each radius by (1 + N(0, sigma)) where sigma derives from surface complexity, clipped to [0.3, 2.0] so noise cannot create degenerate spikes or pinch the surface to zero; scale anisotropically by (L/2, W/2, H/2), then shift so the minimum local z is exactly 0 (equivalently, clip local z at 0 after lifting). This guarantees z_local >= 0 for every point — radial noise on bottom vertices can otherwise push them below the base plane.
    4. Estimate the noised volume V_noised from the noised surface by voxelized infill: voxelize the noised surface at a fixed voxel size, fill the interior (flood-fill from outside), and take volume = interior voxel count x voxel volume. Volume means solid volume, not surface area or a measure sampled from the surface. For mesh-based generators, use the mesh volume directly. Record both volumes in the shrub database.
-   5. Subsample or supersample the points to match the sampling density over the ellipsoid surface area.
-   6. Apply a random rotation about z in [0, 360). Meaningful only when length differs from width; record ROTATION_DEG.
+   5. Resample the points to match the sampling density over the ellipsoid surface area (re-draw samples rather than duplicating existing points).
+   6. Apply a random rotation in [0, 360) about the local z axis through the shrub's base centroid. Meaningful only when length differs from width; record ROTATION_DEG.
    7. Save the points (optional per-shrub .LAZ and/or held for placement), update the shrub database, and append the call to the shrub generator log.
 
 ## Shrub placement submodule
@@ -370,7 +358,7 @@ This submodule merges generated shrubs into the plot scene. Unlike tree placemen
 
 ### Inputs
 
-* The current plot scene cloud (e.g. OUTPUT_DIR/PLOT/PLOT_PLACED.laz or PLOT_TRIMMED.laz)
+* The current plot scene cloud (e.g. OUTPUT_DIR/PLOT_DIR/PLOT_PLACED.laz or PLOT_TRIMMED.laz)
 * The generated shrub points and the shrub database (generator outputs; per-shrub .LAZ files if written)
 * The DTM (or ground cloud) used by the terrain module
 * The tree database (positions and DBH), if tree exclusion was not already applied at the cover stage
