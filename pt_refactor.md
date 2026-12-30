@@ -1,9 +1,48 @@
 Plausibilitree is a series of modules and submodules to create visually and ecologically plausible forest stands in 3D. Modules and submodules are laid out in the order in which they occur (nested by header). Optional modules are flagged as such in the header.
 
-# Version 0.1 scope
+# Pipeline
 
-1. Tree generator module, Terrain module (plane, DTM provided), plot generator, tree trimming,  
-2. What done looks like: A new repo that does a vertical slice: generate \>= 2 trees (point cloud and skeleton), place them on a plane, and create an output.
+We follow PDAL style pipeline approach. The user specifies the modules they want to use, with global parameters shared between modules and submodules. If the user doesn’t specify a parameter in the pipeline, default values are used. If the user specifies a global parameter (like seed), it is used in all applicable modules and submodules. If the user specifies a module parameter different from a global parameter, the module specified one is used.
+
+## Global variables
+
+seed (int) \- Set a global default for all random seeds  
+plot\_shape (“circle” or “rectangle”) \- Controls whether trees are from a circular or rectangular plot  
+plot\_size (float or \[float,float\]) \- Sets the radius (if circular) or length, width (if rectangular) in meters. Defaults to 7.3152 for circle (FIA radius subplot radius) or \[30,30\] for rectangle (LANDSAT pixel)  
+overwrite (bool) \- If set to true, any prior outputs will be overwritten. Otherwise, the program will fail if a file already exists. Defaults to false. 
+
+## Example
+
+{  
+	“output\_dir”: “/path/to/outputs/plot”,  
+	“seed”: 42,  
+	“plot\_shape”: “circle”,  
+	“plot\_size”: 14,  
+	“pipeline”: \[  
+		{  
+“type”: “tree\_list”,  
+	“filepath”: “/path/to/input.csv”  
+},  
+		{  
+“type”: “tree\_generator”,  
+	“generator”: “lpy”,  
+“dictionary”: “/path/to/dictionary.json”,  
+“points\_per\_m2”: 500  
+},  
+{  
+“type”: “terrain”,  
+	“dtm”: “plane”,  
+“density”: 0.05  
+},  
+{  
+“type”: “placement”,  
+	“max\_tries”: 10  
+},  
+{  
+“type”: “trimming”  
+}  
+\]  
+}
 
 # Tree generator module
 
@@ -106,7 +145,7 @@ If the user does not call this submodule, then it is run with the flat plane wit
 
 ### Inputs
 
-User provides their own DTM (requires a filepath to a DTM matching plot size/shape)  
+User provides their own DTM (requires a filepath to a DTM matching plot size/shape).  
 User requests a randomly generated DTM (requires parameters for terrain generation)  
 User declines a DTM (all objects placed on a flat plane)
 
@@ -117,10 +156,15 @@ A point cloud containing ground points for later tree placement
 ### Psuedocode
 
 1. Create an empty scene with a bounding box that contains the chosen plot shape and size  
-2. Sample the DTM (or plane) with GROUND\_DENSITY to create ground points.  
-3. Adjust ground points with HORIZONTAL\_JITTER  
-4. Adjust ground points with VERTICAL\_JITTER   
-5. Save the scene as OUTPUT\_DIR/PLOT/PLOT\_GROUND.laz
+2. Load the DTM  
+   1. If the user provided a DTM and the plot has geospatial coordinates, crop the DTM to the plot.  
+   2. If the user provided a DTM and the plot has local coordinates, center the plot on the DTM and crop the DTM to the plot.  
+   3. If the user requests randomly generated DTM, generate it with the provided parameters.  
+   4. If the user declined a DTM, generate a DTM that contains the plot’s bounding box. Populate all cells with the plot’s elevation, if available, otherwise use 0\.  
+3. Sample the DTM with GROUND\_DENSITY to create ground points.  
+4. Adjust ground points with HORIZONTAL\_JITTER  
+5. Adjust ground points with VERTICAL\_JITTER   
+6. Save the scene as OUTPUT\_DIR/PLOT/PLOT\_GROUND.laz
 
 # Plot generator module
 
@@ -128,24 +172,34 @@ A point cloud containing ground points for later tree placement
 
 ### Inputs
 
-1. A directory of individual tree model point clouds (OUTPUT\_DIR/INDIVIDUAL\_TREES\_DIR/RAW from Tree Generator Module)  
-2. Any applicable DTM (see DTM submodule)  
-3. Tree database (OUTPUT\_DIR/INDIVIDUAL\_TREES\_RAW.parquet)
+| Variable name | Type | Description | Example |
+| :---- | :---- | :---- | :---- |
+| IN\_TREE\_DIR | string (filepath) | Required. Input directory with individual tree point clouds. Directory must contain files ending in .las and/or .laz | OUTPUT\_DIR/INDIVIDUAL\_TREES\_DIR/RAW |
+| IN\_TREE\_DATA | string (filepath) | Required. An input tree database stored as a .parquet. | OUTPUT\_DIR/INDIVIDUAL\_TREES\_RAW.parquet |
+| DTM\_PATH | string (filepath) | Required. A point cloud with sampled ground points (a ground plane if user does not specify). The point cloud should only contain ground points and end in .las or .laz | OUTPUT\_DIR/PLOT/PLOT\_GROUND.laz |
+| IN\_TREE\_SKELETON\_DIR | string (filepath) | Optional. Input directory with individual tree skeletons. Directory must contain files ending in .swc | OUTPUT\_DIR/INDIVIDUAL\_TREE\_SKELETONS\_DIR/RAW |
 
 ### Outputs
 
-1. OUTPUT\_DIR/INDIVIDUAL\_TREES\_DIR/PLACED  
+| Variable name | Type | Description | Example |
+| :---- | :---- | :---- | :---- |
+| OUT\_TREE\_DIR | string (filepath) | Required. Output directory where placed trees will be stored. Trees are labelled TREE\_UID\_PLACED.laz | OUTPUT\_DIR/INDIVIDUAL\_TREES\_DIR/PLACED |
+| OUT\_TREE\_DATA | string (filepath) | Required. Output tree database stored as a .parquet. | OUTPUT\_DIR/INDIVIDUAL\_TREES\_PLACED.parquet |
+| OUT\_TREE\_SKELETON\_DIR | string (filepath) | Optional. Output directory where placed tree skeletons will be stored. Tree skeletons are labelled TREE\_UID\_PLACED.swc | OUTPUT\_DIR/INDIVIDUAL\_TREE\_SKELETONS\_DIR/PLACED |
+| OUTPUT\_DIR/PLACEMENT\_LOG.json | string (filepath) | Optional. A JSON log file describing the placement applied to each tree. | OUTPUT\_DIR/PLACEMENT\_LOG.json |
+
+2. OUTPUT\_DIR/INDIVIDUAL\_TREES\_DIR/PLACED  
    1. A directory that contains the .LAZ file for every shifted generated tree labelled (TREE\_UID\_PLACED.laz)  
-2. OUTPUT\_DIR/INDIVIDUAL\_TREES\_PLACED.parquet  
+3. OUTPUT\_DIR/INDIVIDUAL\_TREES\_PLACED.parquet  
    1. A database file that contains one row for every shifted generated tree  
    2. Required columns:  
    3. Optional columns:  
-3. OUTPUT\_DIR/INDIVIDUAL\_TREE\_SKELETONS\_DIR/PLACED  
+4. OUTPUT\_DIR/INDIVIDUAL\_TREE\_SKELETONS\_DIR/PLACED  
    1. a directory of individual tree skeletons (optional)  
    2. See notes on tree skeleton format  
    3. TBD If the provided tree generator module cannot export tree skeletons, user can create their own using a tree skeleton submodule.  
-4. OUTPUT\_DIR/PLACEMENT\_LOG.json  
-5. OUTPUT\_DIR/PLOT/PLOT\_PLACED.laz
+5. OUTPUT\_DIR/PLACEMENT\_LOG.json  
+6. OUTPUT\_DIR/PLOT/PLOT\_PLACED.laz
 
 ### Pseudocode
 
@@ -184,7 +238,7 @@ Tree skeletons are necessary in order to run this step. We use branch length, HT
 3. OUTPUT\_DIR/INDIVIDUAL\_TREE\_SKELETONS\_DIR/TRIMMED  
    1. a directory of individual tree skeletons (optional)  
    2. See notes on tree skeleton format  
-   3. TBD If the provided tree generator module cannot export tree skeletons, user can create their own using a tree skeleton submodule.  
+   3. If the provided tree generator module cannot export tree skeletons, user can create their own using a tree skeleton submodule.  
 4. OUTPUT\_DIR/INTERSECTIONS\_LOG.json  
 5. OUTPUT\_DIR/TRIMMED\_LOG.json  
 6. OUTPUT\_DIR/PLOT/PLOT\_TRIMMED.laz
@@ -238,72 +292,127 @@ Pseudocode:
 3. Calculate basal area and save to plot database  
 4. Sum all individual tree volumes and save to plot database
 
-## FIA inventory \-\> tree list table
+## Woody debris submodule (optional)
 
-The FIA helper leverages widely available data (FIA) to rapidly create plausible tree lists. Trees do not come with individual coordinates assigned, and variable plot size means trees are not recorded exhaustively over the plot. This helper works at the scale of one unit of analysis (i.e. a plot, or a plot+subplot combination)
+This should actually be a module. The module controls how DWD is placed (fractional cover with random placement vs fuel loads with random placement, etc,). The generator itself is a submodule (simple logs? complex logs? stumps? etc.)  
+Inputs:  
+Outputs:  
+Pseudocode:  
+Generate stumps  
+Generate logs
 
-various FIA tables for a state
+# Shrub vegetation module (optional)
+
+The module controls how shrubs are placed (fractional cover with random placement vs known xy) and the generator type. The generator itself is a submodule.
+
+## Shrub cover submodule
+
+This submodule is used to add shrubs randomly within a plot to achieve a certain level of shrub cover. Shrub cover is measured as a fraction of cells containing shrubs. Shrubs are placed randomly within a cell.
 
 ### Inputs
 
-#### User parameters
+* Target shrub cover \- Required, portion of cells containing shrubs. Float, range \[0.0,1.0\]  
+* Shrub cell resolution \- Required, the resolution of a single cell for shrub cover. Float, range (0, MIN(PLOT\_WIDTH,PLOT\_LENGTH)/2\].  
+* Tree list \- Optional, a list containing the position and base diameter of all trees in the plots. A shrub will not be placed if it is within  
+* Tree distance \- Required, the centroid of the base of the shrub must be at least this far away from the nearest tree (distance to tree base).  
+* Max tries \- Required, number of attempts to place a given shrub. Int, ranges from \[1, inf)  
+* Shrub pattern \- Optional, choice of \[random, uniform, or clustered\]. Controls how cells are sampled for shrub placement
 
-Plot shape (STRING): rectangular or circular  
-Plot dimensions (FLOAT): \[length, width\] if rectangular, radius if circular  
-MIN\_SIZE (FLOAT): minimum size (DBH) for a tree to be included.  
-TPA\_MODIFIER (FLOAT): modifier is multiplied by FIA recorded TPA). 0 means that only documented trees are generated, values between 0 and 1 (exclusive) are a global reduction to FIA TPA, greater than 1 means more trees will be generated than the given TPA.  
-MIN\_DIST (FLOAT): user selects minimum distance between trees (negative numbers means trees can overlap, 0 means trees can’t touch, and positive numbers mean trees must have some buffer from each other)   
-NUM\_TRIES (INT): FIA helper will attempt to place a tree up to maximum number of tries  
-EDGE\_EFFECTS (FLOAT): which ranges from 0.0 to 1.0. The proportion of a tree trunk’s area contained outside the plot must be less than or equal to edge effects. For instance, at edge effect 1.0, up to 100% of the tree trunk may fall outside the plot, while at edge effect 0.0, no part of the tree trunk may fall outside the plot. Note: while FIA helper will never place a tree 100% outside the plot, giving users the full 0 to 1 range allows them to ignore the geometry of edge effects.
+### Outputs
 
-### Outputs:
-
-a .csv of all successfully placed trees with the following format:  
-	
-
-| Attribute | Data type | Data description | Range | Notes |
-| :---- | :---- | :---- | :---- | :---- |
-| TREE\_UID | string | A unique ID for each tree in the list |  | ex: 0001, 0002 |
-| X | float | local x coordinate of centroid of tree, in meters, measured from lower left of plot | \[0, PLOT\_LENGTH\] (Rectangular plot) or \[0, 2\*PLOT\_RADIUS\] (circular plot) |  |
-| Y | float | local y coordinate of centroid of tree, in meters, measured from lower left of plot | \[0, PLOT\_WIDTH\] (Rectangular plot) or \[0, 2\*PLOT\_RADIUS\] (circular plot) |  |
-| Z | float | local z coordinate of centroid of tree, in meters, measured from base of tree | \[0, inf) | typically will be 0 for all trees |
-| DBH | float | diameter of the tree trunk at breast height (DBH\_HT), in meters | (MIN\_SIZE, PLOT\_WIDTH\] (Rectangular plot) or (0, 2\*PLOT\_RADIUS\] (circular plot) |  |
-| HT | float | height of the tree above ground, measured in meters | (0, 120\) | Tallest tree in the world is \~116 m tall |
-| TREE\_CODE | string | a valid code that describes the tree’s vegetation type (species code, functional group code, etc.) |  | See FIA codes for examples |
-
-Optional attributes
-
-| Attribute | Data type | Data description | Range | Notes |
-| :---- | :---- | :---- | :---- | :---- |
-| LON | float | longitude of the tree’s centroid, measured in decimal degrees, in EPSG:4326 | \[-180.0,180.0\] |  |
-| LAT | float | latitude of the tree’s centroid, measured in decimal degrees, in EPSG:4326 | \[-90.0,90.0\] |  |
-| ELEV | float | elevation of the base of the tree’s centroid, measured in meters, in EPSG:5773  | \[-500, 5000\] | Range estimated with AI |
-
-a JSON that contains the parameters used in FIA helper, the number of trees successfully placed, the number of trees that could not be placed, and the proportion.
+* A shrub list containing a shrub\_UID, x, y, and z of the shrub within the plot.  
+* A shrub log containing the results of each shrub placement (cell chosen, number of attempts, etc.)
 
 ### Pseudocode
 
-* User can select to generate lists using plots or subplots  
-* FIA helper extracts the geographic coordinate from plot center  
-* Remove any trees with DECAYCD \>= 1 (snags out of scope)  
-* Remove any trees with missing data in the following columns  
-  * DIA, HT, TPA\_UNADJ, CCLCD, selected functional group column (SPCD, SPGRPCD, etc.)  
-* Convert the DIA column to meters  
-* Convert the HT column to meters  
-* Convert the TPA\_UNADJT column to square meters, multiply it by the user provided modifier, and round it up to the nearest integer.  
-* FIA helper uses the expansion factor (and the user provided modifier) to populate the number of trees expected for the user supplied plot dimensions.  
-* For each tree, check TPA\_UNADJT  
-  * If N \> 1, duplicate that row N times  
-  * If N \= 1, do nothing  
-  * If N \= 0, remove the tree from the dataframe  
-* FIA helper randomly places the trees within the user supplied plot dimensions.  
-  * Sort the trees to be placed in descending order of height, with DBH as a tie breaker. If two trees have the same height and DBH, randomly select one to be first.  
-  * Randomly select an x,y position contained within the user supplied plot dimensions. That will be the coordinates (centroid) of the first tree.  
-  * Calculate the trunk area of the placed tree by creating a circle with diameter (DBH+minimum distance between trees) placed on the centroid  
-  * Check if the trunk area overlaps with any previously placed trees. If so, do not place the tree and increment the current number of tries. If the current number of tries is less than max number of tries, select a new random position and try again. Otherwise, do not place the tree.  
-  * Check if the proportion of the trunk area outside the plot is less than or equal to edge effects. If so, do not place the tree and increment the current number of tries. If the current number of tries is less than max number of tries, select a new random position and try again. Otherwise, do not place the tree.  
-  * If the tree is successfully placed, remove it from the list, generate a unique ascending order tree UID and append its position and FIA information to the output tree list.  
-  * Repeat until the tree placement list is empty.
+* Divide the plot into cells of chosen resolution  
+* Randomly select a cell according to shrub pattern  
+* If a tree list is provided, create a mask around each tree base with an additional mask of tree distance.  
+* Select a random point from the non-masked portion.  
+* Optional: calculate the min/max horizontal size of the shrub to constrain generation  
+* Record the UID and x, y, and z of the shrub.   
+* A shrub log 
+
+## Shrub generator submodule
+
+This is a naive shrub generator that models shrubs as irregular ellipsoids.
+
+### Inputs
+
+* A shrub list (i.e. a shrub cover output or a user provided shrub inventory) with the UID and position for each shrub  
+* Shrub parameters: min/max length, min/max width, min/max height, surface complexity, sampling density
+
+### Outputs
+
+* A shrub directory containing a .LAZ of each generated shrub  
+* A shrub database containing the UID, 
+
+### Pseudocode
+
+* For each shrub in the list:  
+  * Randomly sample the length, width, and height of the shrub   
+  * Generate an ellipsoid with the dimensions  
+  * Calculate the volume of the ellipsoid  
+  * Apply noise to the ellipsoid corresponding to surface complexity  
+  * Calculate the volume of the noised ellipsoid   
+  * Sample the ellipsoid corresponding to sampling density  
+  * Apply a random rotation between \[0, 360\) to the shrub  
+  * Save the ellipsoid points to shub directory  
+  * Update the shrub database with shrub UID, x, y, z, length, width, height, rotation angle, and calculated volumes
+
+### Shrub placement submodule
+
+This is similar to the tree placement logic, it accounts for the fact that shrubs are placed into a scene with an unknown complexity
+
+### Inputs
+
+* Scene to be populated (e.g. plot level tree point cloud)  
+* Shrub directory   
+* Shrub database
+
+### Outputs
+
+* New scene with shrubs populated  
+* Shrub database  
+* Shrub placement log
+
+### Pseudocode
+
+* Sort shrub list by volume (noised volume)  
+* For each shrub  
+  * Place the shrub in the scene  
+  * Intersect the base of the shrub (circle best fitting the base of the shrub centered on the tree’s x,y) with the DTM and find the lowest elevation value  
+  * Vertically offset all points belonging to the shrub by the lowest elevation value (e.g. if shrub’s natural z range is \[0,10\] and the lowest elevation value is 500, the tree is offset to \[500, 510\]  
+  * Check the shrub for intersections with trees, ground, or other placed shrubs.  
+  * Remove any shrub points that intersect with the above  
+  * Recalculate the volume of the shrub (voxel filling estimate)  
+  * Write the updated shrub database (location, new volume)  
+  * Update the shrub log
+
+# Grass module (optional)
+
+Currently just a grass generator submodule, but the module level is left open in case users want to change how they implement grass.
+
+## Grass generator submodule
+
+This is a grass generator. Grass is populated throughout a plot by Poisson thinning of a vigor field.
+
+### Inputs
+
+* Grass density  
+* Grass height range  
+* Grass relationship to canopy (vigor field)  
+* A scene point cloud  
+* Grass voxel size (for estimating volume)  
+* Tree database
+
+### Outputs
+
+* New point cloud with grass  
+* Grass log (command used)  
+* Updated plot database with grass info (volume)
+
+### Pseudocode
 
 # A note on generator agnosticism
 
@@ -329,4 +438,35 @@ All generators must export, at minimum, a surface that can be sampled for points
 
 We are preliminarily using SWC to describe the tree skeleton: [http\://www\.neuronland.org/NLMorphologyConverter/MorphologyFormats/SWC/Spec.html](http://www.neuronland.org/NLMorphologyConverter/MorphologyFormats/SWC/Spec.html)  
 Diversions from spec: coordinates and radius are listed in meters, not micrometers.  
-Structure types list the branch order (trunk, first order branch, second order branch, etc.)  
+Structure types list the branch order (trunk, first order branch, second order branch, etc.)
+
+# Notes on tree database
+
+The tree database is used throughout the pipeline to link tabular and structural data.   
+Maybe it’s worth nesting these values? e.g.  
+Tree position
+
+* Inventory  
+  * {x,y,z}  
+  * CRS  
+* Generator  
+  * {x,y,z}  
+  * CRS  
+* Placement   
+  * {x,y,z}  
+  * CRS  
+* 
+
+| Attribute | Module(s) generated | Module(s) required | Data type | Description | Lower range | Upper range |
+| :---- | :---- | :---- | :---- | :---- | :---- | :---- |
+| TREE\_UID | Tree generator module | All others | string | A unique identifier for each tree in the plot | N/A | N/A |
+| INVENTORY\_DBH | Tree generator module | None | float | The diameter of the tree at breast height (1.37 m above ground), in meters, as recorded by the inventory | Must be greater than 0 (hard limit). User can specify a minimum size limit | Must be less than plot width and/or plot length. User can specify a maximum size limit. |
+| INVENTORY\_HT | Tree generator module | None | float | The height of the tree, in meters, as recorded by the inventory | Must be greater than 0\. User can specify a minimum height limit. | Must be less than 120 m. User can specify a maximum size limit. |
+| TREE\_X | Tree generator module | Tree placement, Tree trimming | float | The local x coordinate of centroid of tree, in meters, measured from lower left of plot |  |  |
+| TREE\_Y | Tree generator module | Tree placement, Tree trimming | float | The local y coordinate of centroid of tree, in meters, measured from lower left of plot |  |  |
+| TREE\_Z | Tree generator module | Tree placement, Tree trimming | float | The local z coordinate of the base of tree, in meters | MIN(DTM) | MAX(DTM) |
+| TREE\_LON | Tree generator module | Tree placement, Tree trimming | Float | Optional. The projected longitude of the tree in EPSG:4326  | \-180 | 180 |
+| TREE\_LAT | Tree generator module | Tree placement, Tree trimming | Float | Optional. The projected latitude of the tree in EPSG:4326  | \-90 | 90 |
+| TREE\_ELEV | Tree generator module | Tree placement, Tree trimming | Float | Optional. The projected elevation of the tree in EPSG:5773. Range estimated with AI | \-500 | 5,000 |
+| GEN |  |  |  |  |  |  |
+
