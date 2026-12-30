@@ -316,7 +316,7 @@ This submodule adds shrubs randomly within a plot to achieve a target shrub cove
 * Target shrub cover - Required, portion of eligible cells containing shrubs. Float, range [0.0, 1.0]
 * Shrub cell resolution - Required, the side length of a single cover cell, in meters. Float, range (0, MIN(PLOT_WIDTH, PLOT_LENGTH)/2]
 * Tree list - Optional, a table with the position (x, y) and base diameter (DBH) of all trees in the plot. Used to build the tree exclusion mask. If absent, no tree exclusion is applied.
-* Tree distance - Required, minimum allowed distance in the xy plane from a shrub's base centroid to the nearest tree trunk center. To guarantee shrubs never intersect trunks, set this to at least max(DBH)/2 + maximum shrub radius. Float, range [0, inf)
+* Tree distance - Required, minimum allowed distance in the xy plane from a shrub's base centroid to the nearest tree trunk circumference (the trunk surface, not the center). Equivalently, the shrub centroid must lie at least tree distance + DBH/2 from each trunk center, using that tree's own DBH. To guarantee shrubs never intersect trunks, set this to at least the maximum shrub radius. Float, range [0, inf)
 * Max tries - Required, maximum number of alternative cells tried when a selected cell is fully masked. On exhaustion the shrub is skipped and logged as a failure. Int, range [1, inf)
 * Shrub pattern - Optional, choice of [random, uniform, clustered]. Controls how cells are sampled for shrub placement. The semantics of each pattern are TBD.
 * Seed - Optional, integer seed for all random draws in this submodule (falls back to the global seed).
@@ -329,7 +329,7 @@ This submodule adds shrubs randomly within a plot to achieve a target shrub cove
 ### Pseudocode
 
 1. Divide the plot into cells of the chosen resolution. Discard cells outside the plot footprint (for circular plots, keep only cells whose center lies inside the disc). Rationale: cells in the bounding-square corners of a circular plot would produce shrubs that are entirely clipped at placement while their records persist.
-2. If a tree list is provided, build the exclusion mask: the region within tree distance of each tree trunk center is masked.
+2. If a tree list is provided, build the exclusion mask: around each tree, mask the disc of radius DBH/2 + tree distance centered on the trunk center (tree distance measured from the trunk circumference, using that tree's own DBH).
 3. Select cells according to the shrub pattern (semantics TBD) such that the expected number of selected cells equals round(target cover x eligible cell count).
 4. For each selected cell: sample a random point uniformly from the cell's unmasked portion. If the cell is fully masked, select a different cell and increment the attempt count; if max tries is exhausted, skip the shrub and log the failure.
 5. Optional: compute the distance from the chosen point to the nearest masked region or plot boundary and record it as MAX_WIDTH, so the generator can constrain the shrub's horizontal size to the available space.
@@ -386,7 +386,7 @@ This submodule merges generated shrubs into the plot scene. Unlike tree placemen
 2. For each shrub:
    1. Drape every point onto the DTM individually: z = z_local + DTM(x, y). Do NOT apply a single vertical offset from the base elevation as in tree placement: a single offset buries the flanks of wide shrubs on sloped terrain.
    2. Remove points below the ground surface.
-   3. If tree exclusion was not applied at the cover stage, remove points within tree distance of any tree trunk center.
+   3. If tree exclusion was not applied at the cover stage, remove points within tree distance of any tree trunk circumference (i.e. within DBH/2 + tree distance of the trunk center, using that tree's DBH).
    4. Shrub-shrub overlap: remove points of the current shrub that fall inside the base ellipse of an already-placed shrub (the current shrub is smaller or equal by the sort order, so it yields).
    5. Recompute the shrub volume post-placement by voxel occupancy at the shrub voxel size; record points removed.
    6. Zero-point guard: if a shrub retains no points, drop it from the shrub database with a warning to stderr. No shrub ever has a record without points.
