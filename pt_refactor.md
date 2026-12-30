@@ -207,7 +207,7 @@ A point cloud containing ground points for later tree placement
    1. Intersect the base of the tree (circle best fitting the base of the tree centered on the tree’s x,y) with the DTM and find the lowest elevation value  
    2. Vertically offset all points belonging to the tree by the lowest elevation value (e.g. if tree’s natural z range is \[0,10\] and the lowest elevation value is 500, the tree is offset to \[500, 510\]  
    3. Insert the tree’s individual point cloud into the scene. Randomly rotate it from \[0,360)  
-   4. Any tree points lying below the ground are trimmed.  
+   4. Any tree points lying below the ground (the DTM surface, tested against the continuous DTM as in shrub placement) are trimmed.  
    5. Save the shifted and trimmed version of the tree point cloud to OUTPUT\_DIR/INDIVIDUAL\_TREES\_DIR/PLACED  
    6. Save its metadata to OUTPUT\_DIR/INDIVIDUAL\_TREES\_PLACED.parquet  
    7. If applicable, save the placed version of the tree skeleton to OUTPUT\_DIR/INDIVIDUAL\_TREE\_SKELETONS\_DIR/PLACED  
@@ -268,6 +268,8 @@ Tree skeletons are necessary in order to run this step. We use branch length, HT
 8. Save the scene as OUTPUT\_DIR/PLOT/PLOT\_TRIMMED.laz
 
 ## Plot database generator submodule
+
+Status: tabled for future work (owner decision 2026-12-27) — this needs a longer conversation. Treat the inputs, outputs, and pseudocode below as draft.
 
 Inputs:  
 The plot database generator takes the most recent results from the prior submodule as input. At minimum, it requires the tree generator submodule to have been run.
@@ -338,7 +340,7 @@ This submodule adds shrubs randomly within a plot to achieve a target shrub cove
 
 ## Shrub generator submodule
 
-This is a naive shrub generator that models shrubs as irregular ellipsoids. The surface is sampled directly as a point cloud (no mesh library required): points are drawn on a unit sphere, modulated by radial noise, and scaled anisotropically.
+This is a naive shrub generator that models shrubs as irregular ellipsoids. The surface is sampled directly as a point cloud (no mesh library required): points are drawn on a unit sphere, modulated by radial noise, and scaled anisotropically. A mesh-based generator (e.g. a warped icosphere) is preferred when accurate volumes are needed: the mesh yields solid volume directly and avoids estimating volume from surface point samples.
 
 ### Inputs
 
@@ -357,14 +359,14 @@ This is a naive shrub generator that models shrubs as irregular ellipsoids. The 
    1. Draw length, width, and height uniformly from their ranges, clamped to any per-shrub constraints (e.g. MAX_WIDTH).
    2. Compute the primitive ellipsoid volume V_primitive = (4/3) x pi x (L/2) x (W/2) x (H/2).
    3. Sample surface points: draw uniform directions on the unit sphere, scale each radius by (1 + N(0, sigma)) where sigma derives from surface complexity, clipped to [0.3, 2.0] so noise cannot create degenerate spikes or pinch the surface to zero; scale anisotropically by (L/2, W/2, H/2), then shift so the minimum local z is exactly 0 (equivalently, clip local z at 0 after lifting). This guarantees z_local >= 0 for every point — radial noise on bottom vertices can otherwise push them below the base plane.
-   4. Estimate the noised volume V_noised (voxel occupancy of the noised surface at a fixed voxel size, or mean radial scale factor x V_primitive). Record both volumes in the shrub database.
+   4. Estimate the noised volume V_noised from the noised surface by voxelized infill: voxelize the noised surface at a fixed voxel size, fill the interior (flood-fill from outside), and take volume = interior voxel count x voxel volume. Volume means solid volume, not surface area or a measure sampled from the surface. For mesh-based generators, use the mesh volume directly. Record both volumes in the shrub database.
    5. Subsample or supersample the points to match the sampling density over the ellipsoid surface area.
    6. Apply a random rotation about z in [0, 360). Meaningful only when length differs from width; record ROTATION_DEG.
    7. Save the points (optional per-shrub .LAZ and/or held for placement), update the shrub database, and append the call to the shrub generator log.
 
 ## Shrub placement submodule
 
-This submodule merges generated shrubs into the plot scene. Unlike tree placement, shrubs are wide relative to their height, so terrain draping and overlap handling differ from the tree logic.
+This submodule merges generated shrubs into the plot scene. Unlike tree placement, shrubs are wide relative to their height, so terrain draping and overlap handling differ from the tree logic. Precedence rule: already-placed objects take precedence over new additions — trees are placed before shrubs, so shrub points yield to any tree point.
 
 ### Inputs
 
@@ -387,15 +389,15 @@ This submodule merges generated shrubs into the plot scene. Unlike tree placemen
    1. Clip points to the plot footprint: remove points outside the plot boundary (outside the disc for circular plots). Shrub extents can cross the boundary even when the cover submodule constrained cell centers, and points beyond the DTM's extent cannot be draped.
    2. Drape every remaining point onto the DTM individually: z = z_local + DTM(x, y). Do NOT apply a single vertical offset from the base elevation as in tree placement: a single offset buries the flanks of wide shrubs on sloped terrain.
    3. Remove points below the ground surface, tested against the continuous DTM rather than the sampled, jittered ground point cloud: remove points with z < DTM(x, y) - tolerance, using a small tolerance for interpolation and quantization error. Under the generator contract (z_local >= 0) this step should never fire; it is a safety net for user-provided generators that violate the contract.
-   4. If tree exclusion was not applied at the cover stage, remove points within tree distance of any tree trunk circumference (i.e. within DBH/2 + tree distance of the trunk center, using that tree's DBH).
+   4. Remove points that intersect any tree point: trees were placed first and take precedence, so any shrub point intersecting any point of a placed tree (trunk, branch, or foliage) is removed. For point samples, 'intersect' means within a small proximity tolerance of a tree point (requires a spatial index at plot scale). The cover-stage tree distance mask remains the placement strategy; this step is the hard removal rule.
    5. Shrub-shrub overlap: remove points of the current shrub that fall inside the base ellipse of an already-placed shrub (the current shrub is smaller or equal by the sort order, so it yields).
-   6. Recompute the shrub volume post-placement by voxel occupancy at the shrub voxel size; record points removed.
+   6. Recompute the shrub volume post-placement by voxelized infill at the shrub voxel size (interior-filled, from the surviving points); record points removed.
    7. Zero-point guard: if a shrub retains no points, drop it from the shrub database with a warning to stderr. No shrub ever has a record without points.
    8. Append the surviving points to the scene cloud with surface label `shrub` and the shrub's SHRUB_ID; update the shrub database and the placement log.
 
 # Grass module (optional)
 
-Currently just a grass generator submodule, but the module level is left open in case users want to change how they implement grass. Pipeline position: last — it needs the placed trees, the placed shrubs (if any), and the DTM. Grass carries no per-plant identity: points carry the surface label `grass` only (numeric semantic code TBD, as with shrubs).
+Currently just a grass generator submodule, but the module level is left open in case users want to change how they implement grass. Pipeline position: last — it needs the placed trees, the placed shrubs (if any), and the DTM. Grass carries no per-plant identity: points carry the surface label `grass` only (numeric semantic code TBD, as with shrubs). Precedence rule: grass is placed last, so grass points yield to any already-placed point (tree or shrub).
 
 ## Grass generator submodule
 
@@ -418,7 +420,7 @@ This generator populates grass throughout the plot by thinning a candidate point
 
 * New plot cloud: input scene plus accepted grass points carrying the surface label `grass`
 * Grass log (JSON): parameters used, candidate count, accepted count, attenuation statistics, command used
-* Updated plot database with grass info: grass volume estimated as occupied voxels x voxel volume at the grass voxel size
+* Updated plot database with grass info: grass volume estimated as occupied voxels x voxel volume at the grass voxel size (deferred — the plot database module is tabled).
 
 ### Pseudocode
 
@@ -428,7 +430,8 @@ This generator populates grass throughout the plot by thinning a candidate point
 4. Count overlapping footprints n for each candidate: the number of tree canopy footprints plus shrub footprints containing the point.
 5. Acceptance probability p = clip(density x D x attenuation^n, 0, 1); keep each candidate independently with probability p. (This is Bernoulli thinning with a spatially varying rate — "Poisson thinning" in the loose sense; a true Poisson process would additionally enforce minimum spacing between points.)
 6. For each accepted point: height h = min + (max - min) x D; z = DTM(x, y) + h x u^2 with u ~ Uniform(0, 1). The u^2 term biases points toward the blade base.
-7. Append accepted points to the plot cloud with surface label `grass`; write the grass log; compute grass volume as occupied voxels x voxel volume and update the plot database.
+7. Remove accepted points that intersect any already-placed point (tree or shrub): grass is placed last, so already-placed objects take precedence over new additions. For point samples, 'intersect' means within a small proximity tolerance (requires a spatial index at plot scale).
+8. Append the surviving points to the plot cloud with surface label `grass`; write the grass log; compute grass volume as occupied voxels x voxel volume and update the plot database (tabled with the plot database module).
 
 # A note on generator agnosticism
 
