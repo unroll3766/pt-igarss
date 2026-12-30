@@ -214,7 +214,7 @@ Tree skeletons are necessary in order to run this step. We use branch length, HT
 
 1. A directory of individual tree model point clouds (OUTPUT\_DIR/INDIVIDUAL\_TREES\_DIR/RAW or OUTPUT\_DIR/INDIVIDUAL\_TREES\_DIR/PLACED from Tree Generator Module)  
 2. Tree database (OUTPUT\_DIR/INDIVIDUAL\_TREES\_RAW.parquet or OUTPUT\_DIR/INDIVIDUAL\_TREES\_PLACED.parquet )  
-3. Collision parameters (used in pseudocode step 1): contact tolerance (additive clearance in meters, default 0.0) and branch radius fraction (default 0.10)
+3. Collision parameters (used in pseudocode step 1): contact tolerance (additive clearance in meters, default 0.0) and branch radius fraction (default 0.10, used only as a fallback when the skeleton carries no radii)
 
 ### Outputs
 
@@ -234,11 +234,12 @@ Tree skeletons are necessary in order to run this step. We use branch length, HT
 
 ### Pseudocode
 
-1. Model every skeleton element as a capsule — the segment between its start and end nodes, plus a radius — and identify intersections between elements of different trees:  
-   1. Trunk element radius follows a linear taper from the tree's base radius toward zero at tree height: r(z) = max(base\_radius x (1 - z/HT), 0.001). An element's radius is the larger of its two endpoint radii.  
-   2. Branch element radius is derived from branch length (the reference implementation's branch axes carry no radius): max(branch\_radius\_fraction x branch length, 0.02), with default fraction 0.10. This fraction is the single most influential parameter on how much canopy gets trimmed — lower it for a sparser interpretation of "intersecting".  
-   3. Two elements intersect when the segment-to-segment distance between them is less than r\_a + r\_b + contact tolerance. Contact tolerance is an additive clearance parameter (default 0.0).  
-   4. Broad phase: before the exact tests, skip tree pairs whose bounding boxes (padded by each tree's maximum element radius) do not overlap.
+1. Model every skeleton element as a capsule — the segment between its start and end nodes, plus a radius — and identify intersections between elements of different trees. Element radii are taken from the skeleton when available (SWC carries a per-node radius in meters); the derived values below are fallbacks for skeletons without radii:  
+   1. Trunk fallback radius follows a linear taper from the tree's base radius toward zero at tree height: r(z) = max(base\_radius x (1 - z/HT), 0.001).  
+   2. Branch fallback radius is derived from branch length: max(branch\_radius\_fraction x branch length, 0.02), with default fraction 0.10. This fraction is the single most influential parameter on how much canopy gets trimmed — lower it for a sparser interpretation of "intersecting".  
+   3. An element's radius is the larger of its two endpoint radii.  
+   4. Two elements intersect when the segment-to-segment distance between them is less than r\_a + r\_b + contact tolerance. Contact tolerance is an additive clearance parameter (default 0.0).  
+   5. Broad phase: before the exact tests, skip tree pairs whose bounding boxes (padded by each tree's maximum element radius) do not overlap.
 2. Sort the trees in ascending order of height and DBH  
    1. df \= df.sample(frac=1).sort\_values(\["HT", "DBH"\], ascending=True, kind="stable")  
 3. Assign every point and skeleton part TRIMMED=FALSE  
