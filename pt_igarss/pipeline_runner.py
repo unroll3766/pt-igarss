@@ -36,10 +36,18 @@ from typing import Any, Callable
 import pandas as pd
 
 from pt_igarss.dictionary import load_dictionary
+from pt_igarss.grass import run_grass_stage
 from pt_igarss.pipeline import (
+    latest_scene_path,
     run_generation,
     run_placement,
     run_terrain_stage,
+)
+from pt_igarss.pointcloud_io import read_laz
+from pt_igarss.shrubs import (
+    run_shrub_cover_stage,
+    run_shrub_generate_stage,
+    run_shrub_place_stage,
 )
 from pt_igarss.terrain import (
     DEFAULT_DTM_CELL_M,
@@ -161,16 +169,98 @@ def _stage_trimming(ctx: dict[str, Any], p: dict[str, Any], base: Path) -> dict[
             "intersections": intersections}
 
 
+def _stage_shrub_cover(ctx: dict[str, Any], p: dict[str, Any], base: Path) -> dict[str, Any]:
+    for key in ("plot", "ground"):
+        if key not in ctx:
+            raise ValueError(f"stage 'shrub_cover' requires a prior stage providing {key!r}")
+    tree_db = ctx.get("trimmed_db") if ctx.get("trimmed_db") is not None else ctx.get("placed_db")
+    shrub_list = run_shrub_cover_stage(
+        ctx["output_dir"],
+        ctx["plot"],
+        tree_db,
+        ctx["ground"],
+        target_cover=float(_required(p, "target_cover", "shrub_cover")),
+        cell_resolution=float(_required(p, "cell_resolution", "shrub_cover")),
+        tree_distance=float(_required(p, "tree_distance", "shrub_cover")),
+        max_tries=int(_required(p, "max_tries", "shrub_cover")),
+        pattern=str(p.get("pattern", "random")),
+        compute_max_width=bool(p.get("compute_max_width", True)),
+        seed=int(p.get("seed", 0)),
+    )
+    return {"shrub_list": shrub_list, "shrubs_planned": int(len(shrub_list))}
+
+
+def _stage_shrub_generate(ctx: dict[str, Any], p: dict[str, Any], base: Path) -> dict[str, Any]:
+    if "shrub_list" not in ctx:
+        raise ValueError("stage 'shrub_generate' requires a prior 'shrub_cover' stage")
+    shrub_db = run_shrub_generate_stage(
+        ctx["output_dir"],
+        ctx["shrub_list"],
+        length_range=tuple(_required(p, "length_range", "shrub_generate")),
+        width_range=tuple(_required(p, "width_range", "shrub_generate")),
+        height_range=tuple(_required(p, "height_range", "shrub_generate")),
+        surface_complexity=float(_required(p, "surface_complexity", "shrub_generate")),
+        points_per_m2=float(_required(p, "points_per_m2", "shrub_generate")),
+        voxel_size=float(_required(p, "voxel_size", "shrub_generate")),
+        seed=int(p.get("seed", 0)),
+    )
+    return {"shrub_db": shrub_db, "shrubs_generated": int(len(shrub_db))}
+
+
+def _stage_shrub_place(ctx: dict[str, Any], p: dict[str, Any], base: Path) -> dict[str, Any]:
+    for key in ("plot", "ground"):
+        if key not in ctx:
+            raise ValueError(f"stage 'shrub_place' requires a prior stage providing {key!r}")
+    scene = read_laz(latest_scene_path(ctx["output_dir"]))
+    shrub_db = run_shrub_place_stage(
+        ctx["output_dir"],
+        ctx["plot"],
+        ctx["ground"],
+        scene,
+        proximity_tolerance=float(p.get("proximity_tolerance", 0.05)),
+        below_ground_tolerance=float(p.get("below_ground_tolerance", 1e-6)),
+        voxel_size=float(p.get("voxel_size", 0.05)),
+    )
+    return {"shrubs_placed": int(len(shrub_db))}
+
+
+def _stage_grass(ctx: dict[str, Any], p: dict[str, Any], base: Path) -> dict[str, Any]:
+    for key in ("plot", "ground"):
+        if key not in ctx:
+            raise ValueError(f"stage 'grass' requires a prior stage providing {key!r}")
+    summary = run_grass_stage(
+        ctx["output_dir"],
+        ctx["plot"],
+        ctx["ground"],
+        density=float(_required(p, "density", "grass")),
+        height_range=tuple(_required(p, "height_range", "grass")),
+        vigor_patch_scale=float(_required(p, "vigor_patch_scale", "grass")),
+        canopy_attenuation=float(_required(p, "canopy_attenuation", "grass")),
+        candidate_density=float(_required(p, "candidate_density", "grass")),
+        voxel_size=float(_required(p, "voxel_size", "grass")),
+        proximity_tolerance=float(p.get("proximity_tolerance", 0.05)),
+        seed=int(p.get("seed", 0)),
+    )
+    return summary
+
+
 STAGES: dict[str, StageHandler] = {
     "tree_list": _stage_tree_list,
     "generate": _stage_generate,
     "terrain": _stage_terrain,
     "placement": _stage_placement,
     "trimming": _stage_trimming,
+    "shrub_cover": _stage_shrub_cover,
+    "shrub_generate": _stage_shrub_generate,
+    "shrub_place": _stage_shrub_place,
+    "grass": _stage_grass,
 }
 
 # Context keys that are stage outputs, not summary material.
-_CONTEXT_ONLY_KEYS = {"tree_list", "raw_db", "placed_db", "trimmed_db", "plot", "ground"}
+_CONTEXT_ONLY_KEYS = {
+    "tree_list", "raw_db", "placed_db", "trimmed_db", "plot", "ground",
+    "shrub_list", "shrub_db",
+}
 
 
 def run_pipeline(spec: dict[str, Any], base_dir: str | Path = ".") -> dict[str, Any]:

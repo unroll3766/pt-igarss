@@ -4,7 +4,10 @@ Points are stored as LAS 1.4 / point format 6 with one extra byte dimension
 `surface` holding a small integer code per point. The code map is PROVISIONAL
 (semantic code values are an open design item); it lives in one place here:
 
-    ground = 0, trunk = 1, branch = 2, foliage = 3
+    ground = 0, trunk = 1, branch = 2, foliage = 3, shrub = 4, grass = 5
+
+(shrub/grass codes added 2026-12-30 with the vegetation stages; the old
+repo's demo used 8/9 — renumbering is a schema decision still open.)
 
 Coordinates are metres. Scale is 1 mm; header offsets are set to the cloud's
 minimum coordinates so large absolute values keep full precision.
@@ -19,7 +22,14 @@ import numpy as np
 
 from pt_igarss.generators.base import PointCloud
 
-SURFACE_CODES: dict[str, int] = {"ground": 0, "trunk": 1, "branch": 2, "foliage": 3}
+SURFACE_CODES: dict[str, int] = {
+    "ground": 0,
+    "trunk": 1,
+    "branch": 2,
+    "foliage": 3,
+    "shrub": 4,
+    "grass": 5,
+}
 CODE_SURFACES: dict[int, str] = {code: label for label, code in SURFACE_CODES.items()}
 SURFACE_DIMENSION = "surface"
 COORD_SCALE = 0.001  # metres per LAS integer unit (1 mm)

@@ -241,3 +241,66 @@ def test_negative_max_trees_rejected(tmp_path: Path) -> None:
     stages[0]["max_trees"] = -1
     with pytest.raises(ValueError, match="max_trees must be non-negative"):
         run_pipeline(make_spec(tmp_path, stages), base_dir=tmp_path)
+
+
+def test_full_pipeline_with_vegetation(tmp_path: Path) -> None:
+    """All stages: tree list -> generate -> random-DTM terrain -> placement ->
+    trimming -> shrub cover/generate/place -> grass."""
+    write_inputs(tmp_path)
+    stages = base_stages(tmp_path, trim=True)
+    stages[2] = {
+        "type": "terrain", "density": 0.1, "dtm": "random", "relief_m": 2.0,
+        "patch_scale_m": 20.0, "base_z": 1.0, "seed": 5,
+    }
+    stages.extend(
+        [
+            {
+                "type": "shrub_cover", "target_cover": 0.4, "cell_resolution": 10.0,
+                "tree_distance": 1.0, "max_tries": 3, "seed": 5,
+            },
+            {
+                "type": "shrub_generate", "length_range": [0.8, 1.2],
+                "width_range": [0.6, 1.0], "height_range": [0.4, 0.8],
+                "surface_complexity": 0.15, "points_per_m2": 100.0,
+                "voxel_size": 0.05, "seed": 5,
+            },
+            {"type": "shrub_place", "proximity_tolerance": 0.05, "voxel_size": 0.05},
+            {
+                "type": "grass", "density": 0.8, "height_range": [0.1, 0.4],
+                "vigor_patch_scale": 10.0, "canopy_attenuation": 0.5,
+                "candidate_density": 5.0, "voxel_size": 0.1, "seed": 5,
+            },
+        ]
+    )
+    spec = make_spec(tmp_path, stages)
+    summary = run_pipeline(spec, base_dir=tmp_path)
+    assert summary["trees_placed"] == 2
+    assert summary["trees_trimmed"] == 2
+    assert summary["dtm_min"] >= 1.0 - 1e-9
+    assert summary["dtm_max"] <= 3.0 + 1e-9
+    assert summary["shrubs_planned"] > 0
+    assert summary["shrubs_generated"] == summary["shrubs_planned"]
+    assert summary["grass_points"] > 0
+    assert summary["stages"] == [
+        "tree_list", "generate", "terrain", "placement", "trimming",
+        "shrub_cover", "shrub_generate", "shrub_place", "grass",
+    ]
+    out = tmp_path / "out"
+    assert (out / "plot" / "plot_ground.laz").exists()
+    assert (out / "plot" / "plot_shrubs.laz").exists()
+    assert (out / "plot" / "plot_grass.laz").exists()
+    assert (out / "shrub_list.parquet").exists()
+    assert (out / "individual_shrubs.parquet").exists()
+    assert (out / "shrub_cover_log.json").exists()
+    assert (out / "shrub_generator_log.json").exists()
+    assert (out / "shrub_placement_log.json").exists()
+    assert (out / "grass_log.json").exists()
+    # the final scene carries every surface class
+    from pt_igarss.pointcloud_io import read_laz
+
+    import numpy as np
+
+    merged = read_laz(out / "plot" / "plot_grass.laz")
+    surfaces = set(np.unique(np.asarray(merged.attributes["surface"])))
+    # the stub generator emits no foliage class
+    assert {"ground", "trunk", "shrub", "grass"} <= surfaces

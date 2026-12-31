@@ -77,6 +77,20 @@ from pt_igarss.tree_list import (
 
 GROUND_EPS = 1e-9  # tolerance for below-ground trimming
 
+# Plot scene clouds in processing order; the vegetation stages chain off the
+# most processed one present on disk.
+SCENE_CANDIDATES = ("plot_grass.laz", "plot_shrubs.laz", "plot_trimmed.laz", "plot_placed.laz")
+
+
+def latest_scene_path(output_dir: str | Path) -> Path:
+    """Path of the most processed plot scene cloud present on disk."""
+    plot_dir = Path(output_dir) / PLOT_DIR
+    for name in SCENE_CANDIDATES:
+        candidate = plot_dir / name
+        if candidate.exists():
+            return candidate
+    raise FileNotFoundError(f"no plot scene cloud found under {plot_dir}")
+
 RAW_TREES_DIR = Path("individual_trees") / "raw"
 PLACED_TREES_DIR = Path("individual_trees") / "placed"
 RAW_SKELETONS_DIR = Path("individual_tree_skeletons") / "raw"
