@@ -216,6 +216,55 @@ def test_points_density_param_scales_point_count() -> None:
     assert np.array_equal(sparse.skeleton.node_id, dense.skeleton.node_id)
 
 
+def test_leaves_per_node_scales_foliage_area() -> None:
+    """More leaf brackets per site -> more leaf area -> more foliage points
+    at fixed points_per_m2; skeleton (branch axes) is unaffected."""
+    few = generate(make_tree(), points_per_m2=100.0, leaves_per_node=1, **SMALL)
+    many = generate(make_tree(), points_per_m2=100.0, leaves_per_node=6, **SMALL)
+    legacy = generate(make_tree(), points_per_m2=100.0, **SMALL)
+    assert few.status == many.status == legacy.status == STATUS_SUCCESS
+
+    def foliage_count(result) -> int:
+        surf = result.points.attributes["surface"]
+        return int(np.sum(surf == "foliage"))
+
+    assert foliage_count(many) > foliage_count(few)
+    assert foliage_count(legacy) != foliage_count(many)
+    assert np.array_equal(few.skeleton.node_id, many.skeleton.node_id)
+
+
+def test_density_factors_shift_class_fractions() -> None:
+    """Per-class density factors rebalance point fractions without touching
+    the skeleton; explicit 1.0 factors reproduce the default cloud exactly."""
+    base = generate(make_tree(), points_per_m2=100.0, seed=7, **SMALL)
+    explicit = generate(
+        make_tree(),
+        points_per_m2=100.0,
+        seed=7,
+        trunk_density_factor=1.0,
+        branch_density_factor=1.0,
+        foliage_density_factor=1.0,
+        **SMALL,
+    )
+    trunk_boost = generate(
+        make_tree(), points_per_m2=100.0, seed=7, trunk_density_factor=4.0, **SMALL
+    )
+    foliage_cut = generate(
+        make_tree(), points_per_m2=100.0, seed=7, foliage_density_factor=0.25, **SMALL
+    )
+    assert base.status == trunk_boost.status == foliage_cut.status == STATUS_SUCCESS
+    assert np.array_equal(base.points.xyz, explicit.points.xyz)
+
+    def frac(result, cls: str) -> float:
+        surf = result.points.attributes["surface"]
+        return float(np.mean(surf == cls))
+
+    assert frac(trunk_boost, "trunk") > frac(base, "trunk")
+    assert frac(foliage_cut, "foliage") < frac(base, "foliage")
+    assert np.array_equal(base.skeleton.node_id, trunk_boost.skeleton.node_id)
+    assert np.array_equal(base.skeleton.node_id, foliage_cut.skeleton.node_id)
+
+
 def test_error_status_on_nonpositive_inputs() -> None:
     for bad in (
         make_tree(dbh=0.0),

@@ -16,7 +16,9 @@ tree-code dictionary; the bundled stub exists to exercise the framework,
 and an LPy adapter with stochastic generic + fir presets (foliage
 included) drives an external openalea.lpy install (dedicated env, see
 below); both presets were tuned 2026-12-27 against the old-repo SST demo
-(see `examples/pipeline_sst_demo.json` and `examples/sst_demo_dictionary.json`).
+(see `examples/pipeline_sst_demo.json` and `examples/sst_demo_dictionary.json`);
+the demo dictionary was texture-retuned 2026-12-30 (per-class sampling
+density factors + leaf-count template parameter) to match SST point texture.
 Not yet built: DTM terrain, plot database, further generator
 adapters; trimming spatial indexing is open.
 

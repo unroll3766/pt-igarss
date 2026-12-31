@@ -10,7 +10,7 @@
       "type": "generate",
       "generator": "lpy",
       "dictionary": "sst_demo_dictionary.json",
-      "params": {"seed": 1, "points_per_m2": 30}
+      "params": {"seed": 1}
     },
     {
       "type": "terrain",

@@ -32,8 +32,10 @@ and the verification log; `pt_refactor.md` is the design doc.
   derive-from-tree-list, cell edit, 3D preview, save JSON).
 - [x] Fir preset structure tuning (branch spacing variability, foliage
   density, more droop) — done 2026-12-27: generic + fir presets tuned
-  against the old-repo SST demo; see `examples/sst_demo_dictionary.json`
-  and `tests/CHECKLOG.md`. Known structural limits recorded there.
+  against the old-repo SST demo; texture retune of the demo dictionary
+  2026-12-30 (per-class density factors, leaves_per_node); see
+  `examples/sst_demo_dictionary.json` and `tests/CHECKLOG.md`. Known
+  structural limits recorded there.
 - [ ] Semantic surface codes (`ground=0…foliage=3`) still provisional.
 
 ## Open review findings (register in tests/CHECKLOG.md)

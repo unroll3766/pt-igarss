@@ -428,3 +428,37 @@ suites.
   tuned default 2.0 with branch_angle=88 lets first lateral internodes
   rise ~2 degrees). Full suites on final tree: lpy env 136 passed
   (114 s); main env 117 passed + 1 skipped (29 s). First occurrence.
+
+## 2026-12-30 (LPy texture retune round 2 vs old-repo SST demo)
+
+- Root cause of round-1 visual mismatch: SST samples stem points densely per
+  m2 and foliage sparsely over large branch-ribbon leaf areas, so point
+  fractions != area fractions. Round 2 emulates this with two new opt-in
+  adapter features (defaults preserve legacy behavior exactly):
+  `leaves_per_node` (int N renders N leaf brackets per site at even roll
+  spacing; None = legacy 4/3/2/2 literals) and per-class
+  `trunk/branch/foliage_density_factor` sampling-density multipliers
+  (default 1.0). First occurrence.
+- Back-compat verified exact: pre-change params reproduce identical metrics
+  post-change; new tests pin explicit-1.0-factors == default cloud (bit-equal
+  points) and leaves_per_node foliage scaling with unchanged skeleton.
+  Adapter tests 21 passed; full suites: lpy env 138 passed (128 s), main env
+  117 passed + 1 skipped (29 s). First occurrence.
+- Tuning rounds T1-T7 (multi-seed harness): final per-code params promoted to
+  `examples/sst_demo_dictionary.json` (HW/DF/PP incl. per-code points_per_m2
+  8/9/7); module-level points_per_m2 removed from
+  `examples/pipeline_sst_demo.json` because module params override dictionary
+  entries. Repo loaders verified to resolve each code to the tuned params.
+- E2E verified as two 2-tree batches (HW 001/002, conifer 003/004; same
+  dictionary values, repo run_pipeline.py, all 5 stages): 4/4 generated +
+  placed + trimmed, 0 intersections. Output-file metrics vs SST ref:
+  n_points 2791/3260/2342/1773 vs 2757/3328/2560/1843; foliage frac
+  0.759/0.724/0.713/0.791 vs 0.754/0.791/0.715/0.787; crown/HT within 0.03;
+  crown base within 0.02; foliage 0.5 m voxel counts 899/1017/639/429 vs
+  1093/1111/620/431. Renders (compare_00{1-4}.png) show matching gestalt;
+  residual differences: LPy crowns more uniform than SST's irregular lobes,
+  conifer whorl tiers less separated, 002 stem frac 0.156 vs 0.111, conifers
+  carry 1-3% branch-class points where SST has none. Single-process 4-tree
+  example run not yet executed (exceeds 300 s command limit; background
+  launch blocked by approval layer) — pending owner go-ahead. First
+  occurrence.

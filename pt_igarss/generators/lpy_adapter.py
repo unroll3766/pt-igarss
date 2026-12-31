@@ -106,6 +106,16 @@ COMMON_DEFAULTS: dict[str, Any] = {
     "leaf_jitter": 0.3,
     "leaf_angle": 55.0,  # leaf opening angle from the branch axis, degrees
     "leaf_angle_jitter": 15.0,
+    "leaves_per_node": None,  # leaves per leaf site (order-1/2 node+terminal);
+    # None = legacy literal counts (4/3/2/2); set an int to render that many
+    # brackets per site at even roll spacing
+    # Per-class sampling density multipliers (default 1.0 = uniform per area).
+    # The old-repo SST generator samples stem points much more densely per
+    # m2 than foliage points; these factors emulate that so point fractions
+    # can match inventory-style clouds while leaf area stays large.
+    "trunk_density_factor": 1.0,
+    "branch_density_factor": 1.0,
+    "foliage_density_factor": 1.0,
 }
 
 # Generic preset: stochastic spreading tree. Tuned 2026-12-27 against the
@@ -239,16 +249,16 @@ Apex(age, l, r, order) :
             l2 = l * {order2_len_frac}
             a2 = {order2_angle} + random.uniform(-{angle_jitter}, {angle_jitter})
             rl2 = random.uniform(0.0, 360.0)
-            produce [/(rl2) +(a2) Apex(0, l2, r * {lat_rad2}, 2)] [/(0) +(la) Leaf(ls)] [/(90) +(la) Leaf(ls)] [/(180) +(la) Leaf(ls)] [/(270) +(la) Leaf(ls)] Internode(l, r, 1) Apex(age + 1, l, r * {lat_taper}, 1)
+            produce [/(rl2) +(a2) Apex(0, l2, r * {lat_rad2}, 2)]{leaves_o1_node} Internode(l, r, 1) Apex(age + 1, l, r * {lat_taper}, 1)
         else:
-            produce [/(0) +({leaf_angle}) Leaf({leaf_size})] [/(120) +({leaf_angle}) Leaf({leaf_size})] [/(240) +({leaf_angle}) Leaf({leaf_size})] Done
+            produce {leaves_o1_term} Done
     elif order == 2:
         if age < {lat2_seg}:
             ls = {leaf_size} * random.uniform(1 - {leaf_jitter}, 1 + {leaf_jitter})
             la = {leaf_angle} + random.uniform(-{leaf_angle_jitter}, {leaf_angle_jitter})
-            produce [/(90) +(la) Leaf(ls)] [/(270) +(la) Leaf(ls)] Internode(l, r, 2) Apex(age + 1, l, r * {lat_taper2}, 2)
+            produce {leaves_o2_node} Internode(l, r, 2) Apex(age + 1, l, r * {lat_taper2}, 2)
         else:
-            produce [/(0) +({leaf_angle}) Leaf({leaf_size})] [/(180) +({leaf_angle}) Leaf({leaf_size})] Done
+            produce {leaves_o2_term} Done
 
 """ + _INTERPRETATION + """
 
@@ -289,16 +299,16 @@ Apex(age, l, r, order) :
             l2 = l * {order2_len_frac}
             a2 = {order2_angle} + random.uniform(-{angle_jitter}, {angle_jitter})
             rl2 = random.uniform(0.0, 360.0)
-            produce [/(rl2) +(a2) Apex(0, l2, r * {lat_rad2}, 2)] [/(0) +(la) Leaf(ls)] [/(90) +(la) Leaf(ls)] [/(180) +(la) Leaf(ls)] [/(270) +(la) Leaf(ls)] +({droop}) Internode(l, r, 1) Apex(age + 1, l, r * {lat_taper}, 1)
+            produce [/(rl2) +(a2) Apex(0, l2, r * {lat_rad2}, 2)]{leaves_o1_node} +({droop}) Internode(l, r, 1) Apex(age + 1, l, r * {lat_taper}, 1)
         else:
-            produce [/(0) +({leaf_angle}) Leaf({leaf_size})] [/(120) +({leaf_angle}) Leaf({leaf_size})] [/(240) +({leaf_angle}) Leaf({leaf_size})] Done
+            produce {leaves_o1_term} Done
     elif order == 2:
         if age < {lat2_seg}:
             ls = {leaf_size} * random.uniform(1 - {leaf_jitter}, 1 + {leaf_jitter})
             la = {leaf_angle} + random.uniform(-{leaf_angle_jitter}, {leaf_angle_jitter})
-            produce [/(90) +(la) Leaf(ls)] [/(270) +(la) Leaf(ls)] +({droop2}) Internode(l, r, 2) Apex(age + 1, l, r * {lat_taper2}, 2)
+            produce {leaves_o2_node} +({droop2}) Internode(l, r, 2) Apex(age + 1, l, r * {lat_taper2}, 2)
         else:
-            produce [/(0) +({leaf_angle}) Leaf({leaf_size})] [/(180) +({leaf_angle}) Leaf({leaf_size})] Done
+            produce {leaves_o2_term} Done
 
 """ + _INTERPRETATION + """
 
@@ -316,6 +326,41 @@ def _format_template(template: str, values: dict[str, Any]) -> str:
     return template.format(
         **{k: (v if isinstance(v, str) else repr(v)) for k, v in values.items()}
     )
+
+
+def _leaf_strings(q: dict[str, Any]) -> dict[str, str]:
+    """Render the four leaf-bracket strings substituted into the templates.
+
+    `leaves_per_node` None (default) reproduces the legacy literal counts
+    (4/3/2/2 across order-1 node/terminal and order-2 node/terminal);
+    otherwise every site gets that many brackets at even roll spacing.
+    Node sites use the rule locals la/ls (jittered once per node);
+    terminal sites use the fixed leaf_angle/leaf_size values. Brackets are
+    rendered literally because produce-in-a-loop does not concatenate.
+    """
+    n = q.get("leaves_per_node")
+    fixed_angle = repr(q["leaf_angle"])
+    fixed_size = repr(q["leaf_size"])
+    if n is None:
+        sites = {
+            "leaves_o1_node": ("la", "ls", [0, 90, 180, 270]),
+            "leaves_o1_term": (fixed_angle, fixed_size, [0, 120, 240]),
+            "leaves_o2_node": ("la", "ls", [90, 270]),
+            "leaves_o2_term": (fixed_angle, fixed_size, [0, 180]),
+        }
+    else:
+        count = int(n)
+        rolls = [360.0 * k / count for k in range(count)]
+        sites = {
+            "leaves_o1_node": ("la", "ls", rolls),
+            "leaves_o1_term": (fixed_angle, fixed_size, rolls),
+            "leaves_o2_node": ("la", "ls", rolls),
+            "leaves_o2_term": (fixed_angle, fixed_size, rolls),
+        }
+    return {
+        key: "".join(f"[/({roll}) +({angle}) Leaf({size})]" for roll in rolls)
+        for key, (angle, size, rolls) in sites.items()
+    }
 
 
 def _profile_norm(a: float, b: float) -> float:
@@ -376,6 +421,7 @@ def _render_generic(ht: float, dbh: float, p: dict[str, Any]) -> str:
     q["n_seg_plus_1"] = n_seg + 1
     q["crown_base"] = float(q["crown_base"])
     q["ll_expr"] = _generic_ll_expr(q, n_seg)
+    q.update(_leaf_strings(q))
     return _format_template(GENERIC_TEMPLATE, q)
 
 
@@ -390,6 +436,7 @@ def _render_fir(ht: float, dbh: float, p: dict[str, Any]) -> str:
     q["max_len"] = q["crown_radius_frac"] * ht
     q["n_seg_plus_1"] = n_seg + 1
     q["ll_expr"] = _fir_ll_expr(q)
+    q.update(_leaf_strings(q))
     # produce in a loop does not concatenate, so whorl brackets and their
     # roll locals are rendered literally into the rule body.
     preamble_lines = []
@@ -484,6 +531,9 @@ def _walk(
     scene: Any,
     rng: np.random.Generator,
     density: float,
+    trunk_factor: float = 1.0,
+    branch_factor: float = 1.0,
+    foliage_factor: float = 1.0,
 ) -> tuple[np.ndarray, np.ndarray, SwcSkeleton]:
     """Walk parsed modules and scene shapes in parallel; build points + skeleton.
 
@@ -491,6 +541,8 @@ def _walk(
     (Sphere = marker, Cylinder = wood, Extrusion = leaf blade). Walk rules:
     Internode = [Cylinder, Sphere] (marker = end node), Leaf = [Sphere,
     Extrusion...], Apex/Done = [Sphere]. Raises on any deviation.
+    The *_factor arguments scale the sampling density per surface class
+    (default 1.0 = uniform per unit area).
     """
     n_internodes = sum(1 for m in modules if m[0] == "Internode")
     kinds = [_base_geometry_type(sh) for sh in scene]
@@ -523,7 +575,8 @@ def _walk(
             # Segment seg_ord ends at node seg_ord + 2 (1-based ids); its
             # parent segment p ends at node p + 2. Axiom parent is the root.
             node_parent[seg_ord + 1] = (parent + 2) if parent >= 0 else 1
-            pts = _sample_surface(rng, cyl_verts, cyl_idx, density)
+            factor = trunk_factor if int(order) == 0 else branch_factor
+            pts = _sample_surface(rng, cyl_verts, cyl_idx, density * factor)
             all_pts.append(pts)
             label = SURFACE_TRUNK if int(order) == 0 else SURFACE_BRANCH
             all_labels.append(np.array([label] * len(pts)))
@@ -536,7 +589,7 @@ def _walk(
             n_extr = 0
             while cursor < len(scene) and kinds[cursor] == "Extrusion":
                 leaf_verts, leaf_idx = _tessellate(scene[cursor])
-                pts = _sample_surface(rng, leaf_verts, leaf_idx, density)
+                pts = _sample_surface(rng, leaf_verts, leaf_idx, density * foliage_factor)
                 all_pts.append(pts)
                 all_labels.append(np.array([SURFACE_FOLIAGE] * len(pts)))
                 cursor += 1
@@ -665,7 +718,10 @@ class LpyGenerator(TreeGenerator):
             modules = _parse_lstring(lstring)
             rng = np.random.default_rng(int(p["seed"]))
             xyz, surfaces, skeleton = _walk(
-                modules, scene, rng, float(p["points_per_m2"])
+                modules, scene, rng, float(p["points_per_m2"]),
+                float(p["trunk_density_factor"]),
+                float(p["branch_density_factor"]),
+                float(p["foliage_density_factor"]),
             )
             if skeleton.z.max() > tree.ht + HEIGHT_EPS_M or xyz[:, 2].max() > tree.ht + HEIGHT_EPS_M:
                 raise ValueError(
