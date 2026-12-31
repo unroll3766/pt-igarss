@@ -41,7 +41,13 @@ from pt_igarss.pipeline import (
     run_placement,
     run_terrain_stage,
 )
-from pt_igarss.terrain import DEFAULT_GROUND_DENSITY
+from pt_igarss.terrain import (
+    DEFAULT_DTM_CELL_M,
+    DEFAULT_DTM_RELIEF_M,
+    DEFAULT_GROUND_DENSITY,
+    DEFAULT_PATCH_SCALE_M,
+    DEFAULT_ROUGHNESS,
+)
 from pt_igarss.trimming import (
     DEFAULT_CLEARANCE_TOLERANCE_M,
     INTERSECTIONS_LOG_NAME,
@@ -110,16 +116,30 @@ def _stage_terrain(ctx: dict[str, Any], p: dict[str, Any], base: Path) -> dict[s
         horizontal_jitter=float(p.get("horizontal_jitter", 0.0)),
         vertical_jitter=float(p.get("vertical_jitter", 0.0)),
         seed=int(p.get("seed", 0)),
+        dtm=str(p.get("dtm", "plane")),
+        relief_m=float(p.get("relief_m", DEFAULT_DTM_RELIEF_M)),
+        patch_scale_m=float(p.get("patch_scale_m", DEFAULT_PATCH_SCALE_M)),
+        cell_size_m=float(p.get("cell_size_m", DEFAULT_DTM_CELL_M)),
+        base_z=float(p.get("base_z", 0.0)),
+        roughness=float(p.get("roughness", DEFAULT_ROUGHNESS)),
     )
-    return {"ground_z": info["ground_z"], "ground_points": info["ground_points"]}
+    outputs = {"ground": info["ground"], "ground_points": info["ground_points"]}
+    for key in ("ground_z", "dtm_min", "dtm_max"):
+        if key in info:
+            outputs[key] = info[key]
+    return outputs
 
 
 def _stage_placement(ctx: dict[str, Any], p: dict[str, Any], base: Path) -> dict[str, Any]:
-    for key in ("raw_db", "ground_z"):
-        if key not in ctx:
-            raise ValueError(f"stage 'placement' requires a prior stage providing {key!r}")
+    if "raw_db" not in ctx:
+        raise ValueError("stage 'placement' requires a prior stage providing 'raw_db'")
+    ground = ctx.get("ground", ctx.get("ground_z"))
+    if ground is None:
+        raise ValueError(
+            "stage 'placement' requires a prior stage providing 'ground' (terrain)"
+        )
     placed_db = run_placement(
-        ctx["output_dir"], ctx["raw_db"], ctx["ground_z"], seed=int(p.get("seed", 0))
+        ctx["output_dir"], ctx["raw_db"], ground, seed=int(p.get("seed", 0))
     )
     return {"placed_db": placed_db, "trees_placed": int(len(placed_db))}
 
@@ -150,7 +170,7 @@ STAGES: dict[str, StageHandler] = {
 }
 
 # Context keys that are stage outputs, not summary material.
-_CONTEXT_ONLY_KEYS = {"tree_list", "raw_db", "placed_db", "trimmed_db", "plot"}
+_CONTEXT_ONLY_KEYS = {"tree_list", "raw_db", "placed_db", "trimmed_db", "plot", "ground"}
 
 
 def run_pipeline(spec: dict[str, Any], base_dir: str | Path = ".") -> dict[str, Any]:

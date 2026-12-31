@@ -195,3 +195,37 @@ def test_slice_requires_plot_geometry(tmp_path: Path) -> None:
     )
     with pytest.raises(ValueError, match="plot geometry"):
         run_vertical_slice(csv, config, tmp_path / "out")
+
+
+def test_placement_on_generated_dtm(tmp_path: Path) -> None:
+    """Trees placed on a DTM sit at their own base elevation and no placed
+    point lies below the DTM surface."""
+    from pt_igarss.pipeline import run_generation, run_placement, run_terrain_stage
+    from pt_igarss.terrain import GridField, elevation_at
+    from pt_igarss.tree_list import TreeListConfig, load_tree_list
+
+    csv, config_path = write_inputs(tmp_path)
+    config = TreeListConfig.from_json(config_path)
+    tree_list = load_tree_list(csv, config)
+    out = tmp_path / "dtm_out"
+    raw_db = run_generation(tree_list, "stub", out, params={"seed": SEED})
+    terrain = run_terrain_stage(
+        out, config.plot, density=0.1, dtm="random", relief_m=3.0,
+        patch_scale_m=20.0, base_z=1.0, seed=SEED,
+    )
+    ground = terrain["ground"]
+    assert isinstance(ground, GridField)
+    placed_db = run_placement(out, raw_db, ground, seed=SEED)
+
+    # each tree's Z is the lowest DTM elevation under its base disc
+    for _, row in placed_db.iterrows():
+        base = ground.sample(
+            np.array([float(row["X"])]), np.array([float(row["Y"])])
+        )[0]
+        assert float(row["Z"]) <= base + 1e-9
+        assert float(row["Z"]) >= ground.min() - 1e-9
+
+    # no placed point below the DTM surface
+    placed = read_laz(out / "individual_trees" / "placed" / f"{placed_db['TREE_UID'].iloc[0]}_PLACED.laz")
+    surface_z = elevation_at(ground, placed.xyz[:, 0], placed.xyz[:, 1])
+    assert (placed.xyz[:, 2] >= surface_z - 1e-6).all()

@@ -28,8 +28,9 @@ Decisions where the doc is blank or inconsistent (flagged for the owner):
 - The placed parquet keeps the contract columns; Z is the ground elevation
   the tree base was placed at. Rotation/shift/removal details live in
   placement_log.json.
-- Placement ground level is the plane elevation (flat plane has one level);
-  a DTM stage would replace this with per-tree base intersection.
+- Placement ground level is the plane elevation for a flat plane, or the
+  lowest DTM elevation under the tree's base disc for a generated DTM;
+  below-ground trimming tests against the same surface.
 """
 
 from __future__ import annotations
@@ -49,7 +50,18 @@ from pt_igarss.generators.base import (
 from pt_igarss.pointcloud_io import read_laz, write_laz
 from pt_igarss.registry import create_generator
 from pt_igarss.skeleton import SwcSkeleton
-from pt_igarss.terrain import DEFAULT_GROUND_DENSITY, sample_plane
+from pt_igarss.terrain import (
+    DEFAULT_DTM_CELL_M,
+    DEFAULT_DTM_RELIEF_M,
+    DEFAULT_GROUND_DENSITY,
+    DEFAULT_PATCH_SCALE_M,
+    DEFAULT_ROUGHNESS,
+    GridField,
+    elevation_at,
+    generate_dtm,
+    sample_ground,
+    sample_plane,
+)
 from pt_igarss.trimming import (
     DEFAULT_CLEARANCE_TOLERANCE_M,
     INTERSECTIONS_LOG_NAME,
@@ -174,40 +186,92 @@ def run_terrain_stage(
     horizontal_jitter: float = 0.0,
     vertical_jitter: float = 0.0,
     seed: int = 0,
+    dtm: str = "plane",
+    relief_m: float = DEFAULT_DTM_RELIEF_M,
+    patch_scale_m: float = DEFAULT_PATCH_SCALE_M,
+    cell_size_m: float = DEFAULT_DTM_CELL_M,
+    base_z: float = 0.0,
+    roughness: float = DEFAULT_ROUGHNESS,
 ) -> dict:
-    """Terrain stage (flat plane). Writes plot/plot_ground.laz.
+    """Terrain stage. Writes plot/plot_ground.laz.
 
-    Returns {"ground_z": plane_z, "ground_points": n} — the ground level
-    placement uses (a plane has a single elevation).
+    `dtm="plane"` (default) samples a flat plane at `plane_z`; `dtm="random"`
+    generates a diamond-square DTM (`base_z + relief_m * noise`, feature size
+    `patch_scale_m`, grid cell `cell_size_m`) and drapes ground points on it.
+
+    Returns {"ground": float | GridField, "ground_points": n} plus "ground_z"
+    for a plane or "dtm_min"/"dtm_max" for a random DTM. `ground` is what
+    placement and the vegetation stages drape onto.
     """
     output_dir = Path(output_dir)
     plot_dir = output_dir / PLOT_DIR
     plot_dir.mkdir(parents=True, exist_ok=True)
-    cloud = sample_plane(
-        plot,
-        density=density,
-        plane_z=plane_z,
-        horizontal_jitter=horizontal_jitter,
-        vertical_jitter=vertical_jitter,
-        seed=seed,
-    )
+    if dtm == "plane":
+        ground: float | GridField = plane_z
+        cloud = sample_plane(
+            plot,
+            density=density,
+            plane_z=plane_z,
+            horizontal_jitter=horizontal_jitter,
+            vertical_jitter=vertical_jitter,
+            seed=seed,
+        )
+    elif dtm == "random":
+        ground = generate_dtm(
+            plot,
+            relief_m=relief_m,
+            patch_scale_m=patch_scale_m,
+            cell_size_m=cell_size_m,
+            base_z=base_z,
+            roughness=roughness,
+            seed=seed,
+        )
+        cloud = sample_ground(
+            plot,
+            ground,
+            density=density,
+            horizontal_jitter=horizontal_jitter,
+            vertical_jitter=vertical_jitter,
+            seed=seed,
+        )
+    else:
+        raise ValueError(f"unknown dtm option {dtm!r}; known: 'plane', 'random'")
     write_laz(plot_dir / "plot_ground.laz", cloud)
-    return {"ground_z": plane_z, "ground_points": int(len(cloud.xyz))}
+    info = {"ground": ground, "ground_points": int(len(cloud.xyz))}
+    if isinstance(ground, GridField):
+        info["dtm_min"] = ground.min()
+        info["dtm_max"] = ground.max()
+    else:
+        info["ground_z"] = float(ground)
+    return info
+
+
+def _tree_base_z(ground: float | GridField, x: float, y: float, base_radius: float) -> float:
+    """Lowest ground elevation under the tree's base disc (centre + rim),
+    per the doc's placement pseudocode. A plane has a single level."""
+    if not isinstance(ground, GridField):
+        return float(ground)
+    angles = np.linspace(0.0, 2.0 * np.pi, 17)[:-1]  # 16 rim points
+    xs = np.concatenate([[x], x + base_radius * np.cos(angles)])
+    ys = np.concatenate([[y], y + base_radius * np.sin(angles)])
+    return float(ground.sample(xs, ys).min())
 
 
 def run_placement(
     output_dir: str | Path,
     raw_db: pd.DataFrame,
-    ground_z: float,
+    ground: float | GridField,
     seed: int = 0,
 ) -> pd.DataFrame:
     """Placement stage.
 
     For each tree in the raw database: read its generated cloud from disk,
     rotate it randomly in [0, 360) about its axis, shift it so its base sits
-    at `ground_z` centred on (X, Y), trim points below ground, and write the
-    placed LAZ, placed skeleton, placed database, placement log, and
-    plot_placed.laz (ground + placed trees). Returns the placed database.
+    at the ground elevation under its base disc (the plane level, or the
+    lowest DTM elevation under the base circle) centred on (X, Y), trim
+    points below the ground surface, and write the placed LAZ, placed
+    skeleton, placed database, placement log, and plot_placed.laz (ground +
+    placed trees). Returns the placed database.
     """
     output_dir = Path(output_dir)
     raw_dir = output_dir / RAW_TREES_DIR
@@ -237,10 +301,11 @@ def run_placement(
         cos_t, sin_t = np.cos(theta), np.sin(theta)
         x = cloud.xyz[:, 0] * cos_t - cloud.xyz[:, 1] * sin_t + float(row["X"])
         y = cloud.xyz[:, 0] * sin_t + cloud.xyz[:, 1] * cos_t + float(row["Y"])
-        z_shift = ground_z - float(cloud.xyz[:, 2].min())
+        base_z = _tree_base_z(ground, float(row["X"]), float(row["Y"]), float(row["DBH"]) / 2.0)
+        z_shift = base_z - float(cloud.xyz[:, 2].min())
         z = cloud.xyz[:, 2] + z_shift
 
-        below = z < ground_z - GROUND_EPS
+        below = z < elevation_at(ground, x, y) - GROUND_EPS
         points_removed = int(below.sum())
         keep = ~below
         if not keep.any():
@@ -263,12 +328,13 @@ def run_placement(
             {
                 "TREE_UID": uid,
                 "ROTATION_DEG": rotation_deg,
+                "BASE_Z": base_z,
                 "Z_SHIFT": z_shift,
                 "POINTS_REMOVED": points_removed,
             }
         )
         db_row = {c: row[c] for c in _db_columns(raw_db)}
-        db_row["Z"] = ground_z
+        db_row["Z"] = base_z
         db_rows.append(db_row)
         placed_clouds.append(placed)
 
@@ -316,7 +382,7 @@ def run_vertical_slice(
         vertical_jitter=vertical_jitter,
         seed=seed,
     )
-    placed_db = run_placement(output_dir, raw_db, terrain["ground_z"], seed=seed)
+    placed_db = run_placement(output_dir, raw_db, terrain["ground"], seed=seed)
 
     summary = {
         "output_dir": str(output_dir),
