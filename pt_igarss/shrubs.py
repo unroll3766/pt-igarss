@@ -23,6 +23,13 @@ Deviations from the doc, flagged for the owner:
   raise (their semantics are TBD in the doc).
 - Fully-masked cells are detected by rejection sampling (64 draws per cell),
   not by exact mask geometry.
+- Radial noise is a smooth lump field (sum of plane waves in direction
+  space) drawn once per shrub, not per-point white noise: white noise makes
+  a spiky surface the voxelized-infill volume estimate leaks through, and
+  the probe and the exported cloud must sample the same surface.
+- `min_max_width` (cover stage) rejects candidate points with too little
+  available space, retrying another cell; without it a shrub squeezed
+  against a mask edge degenerates to a sliver.
 - Numeric semantic codes for shrub/grass are provisional (pointcloud_io).
 """
 
@@ -104,6 +111,7 @@ def run_shrub_cover_stage(
     max_tries: int,
     pattern: str = "random",
     compute_max_width: bool = True,
+    min_max_width: float = 0.0,
     seed: int = 0,
 ) -> pd.DataFrame:
     """Shrub cover submodule: place shrub base centroids on a cell grid to
@@ -115,6 +123,9 @@ def run_shrub_cover_stage(
     minimum allowed distance from a shrub centroid to the nearest trunk
     circumference (mask radius = DBH/2 + tree_distance per tree). A user
     inventory would bypass this stage and feed the generator directly.
+    `min_max_width` (only with compute_max_width) rejects candidate points
+    whose available space (MAX_WIDTH) is below it, retrying another cell —
+    without it a shrub squeezed against a mask edge degenerates to a sliver.
     """
     if not 0.0 <= target_cover <= 1.0:
         raise ValueError(f"target_cover must be in [0, 1], got {target_cover}")
@@ -170,15 +181,25 @@ def run_shrub_cover_stage(
     for cell_idx in chosen:
         attempts = 0
         placed = False
+        x = y = width = None
         while True:
             x0 = eligible[cell_idx, 0] - cell_resolution / 2.0
             y0 = eligible[cell_idx, 1] - cell_resolution / 2.0
             px = rng.uniform(x0, x0 + cell_resolution, _MASK_REJECTION_DRAWS)
             py = rng.uniform(y0, y0 + cell_resolution, _MASK_REJECTION_DRAWS)
             free = ~masked(px, py)
+            x = y = width = None
             if free.any():
                 k = int(np.flatnonzero(free)[0])
                 x, y = float(px[k]), float(py[k])
+                if compute_max_width:
+                    width = float(_boundary_distance(plot, np.array([x]), np.array([y]))[0])
+                    for i in range(len(tx)):
+                        width = min(width, float(np.hypot(x - tx[i], y - ty[i])) - mask_r[i])
+                    width = max(width, 0.0)
+                    if width < min_max_width:
+                        x = y = width = None  # reject: too little space
+            if x is not None:
                 placed = True
                 break
             attempts += 1
@@ -200,10 +221,7 @@ def run_shrub_cover_stage(
             "Z": float(elevation_at(ground, np.array([x]), np.array([y]))[0]),
         }
         if compute_max_width:
-            width = float(_boundary_distance(plot, np.array([x]), np.array([y]))[0])
-            for i in range(len(tx)):
-                width = min(width, float(np.hypot(x - tx[i], y - ty[i])) - mask_r[i])
-            row["MAX_WIDTH"] = max(width, 0.0)
+            row["MAX_WIDTH"] = width
         rows.append(row)
         log_cells.append({"SHRUB_UID": row["SHRUB_UID"], "cell": cell_idx, "attempts": attempts})
 
@@ -240,20 +258,42 @@ def _ellipsoid_surface_area(length: float, width: float, height: float) -> float
     return float(4.0 * np.pi * ((a**p * b**p + a**p * c**p + b**p * c**p) / 3.0) ** (1.0 / p))
 
 
+def _draw_lump_field(rng: np.random.Generator, waves: int = 6) -> dict[str, np.ndarray]:
+    """Random smooth radial-noise field on the unit sphere: a sum of plane
+    waves in direction space, normalised to [-1, 1]. Drawn once per shrub so
+    the volume probe and the exported cloud sample the same surface. Smooth
+    (spatially correlated) noise keeps the surface closed at voxel scale,
+    which per-point white noise does not."""
+    w = rng.normal(size=(waves, 3))
+    w /= np.linalg.norm(w, axis=1, keepdims=True)
+    return {
+        "w": w,
+        "freq": rng.uniform(1.0, 3.0, waves),
+        "phase": rng.uniform(0.0, 2.0 * np.pi, waves),
+        "amp": rng.uniform(0.5, 1.0, waves),
+    }
+
+
 def _sample_ellipsoid_surface(
     rng: np.random.Generator,
     n: int,
     length: float,
     width: float,
     height: float,
-    sigma: float,
+    lump: dict[str, np.ndarray],
+    complexity: float,
 ) -> np.ndarray:
     """Surface points of a noised ellipsoid in the shrub-local frame: base
     centroid at the origin, min z exactly 0 (the doc's z_local >= 0 contract).
-    Radial noise is clipped to [0.3, 2.0] so it cannot pinch the surface."""
+    Radial modulation is the smooth lump field scaled by `complexity`,
+    clipped to [0.3, 2.0] so it cannot pinch the surface."""
     dirs = rng.normal(size=(n, 3))
     dirs /= np.linalg.norm(dirs, axis=1, keepdims=True)
-    radial = np.clip(1.0 + rng.normal(0.0, sigma, n), 0.3, 2.0)
+    lump_value = np.zeros(n)
+    for w, f, ph, a in zip(lump["w"], lump["freq"], lump["phase"], lump["amp"]):
+        lump_value += a * np.sin(f * (dirs @ w) + ph)
+    lump_value /= lump["amp"].sum()
+    radial = np.clip(1.0 + complexity * lump_value, 0.3, 2.0)
     pts = dirs * radial[:, None] * np.array([length / 2.0, width / 2.0, height / 2.0])
     pts[:, 2] -= pts[:, 2].min()
     return pts
@@ -275,9 +315,10 @@ def run_shrub_generate_stage(
     per-shrub clouds under individual_shrubs/raw/, and shrub_generator_log.json.
 
     Clouds are stored in the shrub-local frame (base centroid at the origin,
-    z >= 0); placement translates and drapes them. `surface_complexity` is
-    the radial noise sigma. Volumes: VOLUME_PRIMITIVE is the ellipsoid
-    formula, VOLUME_NOISED is voxelized infill of the noised surface.
+    z >= 0); placement translates and drapes them. `surface_complexity`
+    scales the smooth radial lump field. Volumes: VOLUME_PRIMITIVE is the
+    ellipsoid formula, VOLUME_NOISED is voxelized infill of the noised
+    surface (dense probe sample so the flood fill cannot leak).
     """
     output_dir = Path(output_dir)
     raw_dir = output_dir / RAW_SHRUBS_DIR
@@ -311,17 +352,20 @@ def run_shrub_generate_stage(
             width = min(width, max_width)
         v_primitive = float(4.0 / 3.0 * np.pi * (length / 2) * (width / 2) * (height / 2))
 
+        # one lump field per shrub: the volume probe and the exported cloud
+        # sample the same noised surface
+        lump = _draw_lump_field(rng)
         # first pass: noised surface for the volume estimate. Sampled densely
         # (spacing <= voxel/2) so the voxelized shell is closed and the flood
         # fill cannot leak into the interior.
         area = _ellipsoid_surface_area(length, width, height)
         probe_n = max(2048, int(np.ceil(4.0 * area / voxel_size**2)))
-        probe = _sample_ellipsoid_surface(rng, probe_n, length, width, height, surface_complexity)
+        probe = _sample_ellipsoid_surface(rng, probe_n, length, width, height, lump, surface_complexity)
         v_noised = voxel_infill_volume(probe, voxel_size)
 
         # resample to the target density over the ellipsoid surface area
         n_target = max(1, int(round(points_per_m2 * area)))
-        pts = _sample_ellipsoid_surface(rng, n_target, length, width, height, surface_complexity)
+        pts = _sample_ellipsoid_surface(rng, n_target, length, width, height, lump, surface_complexity)
         rotation_deg = float(rng.uniform(0.0, 360.0))
         theta = np.deg2rad(rotation_deg)
         cos_t, sin_t = np.cos(theta), np.sin(theta)
@@ -450,9 +494,10 @@ def run_shrub_place_stage(
             continue
 
         pts = np.column_stack([x, y, z])
-        # surviving points are sparse relative to the voxel size, so close
-        # sampling gaps before the flood fill (estimate biased low by ~one
-        # voxel layer over the surface; see spatial.voxel_infill_volume)
+        # Surviving points are sparse relative to the voxel size, so this
+        # recompute is a rough lower-bound estimate (gaps wider than the
+        # closable ~3 voxels leak); VOLUME_NOISED from the generator's dense
+        # probe is the better volume figure. See spatial.voxel_infill_volume.
         v_placed = voxel_infill_volume(pts, voxel_size, close_gaps=True)
         entry["VOLUME_PLACED"] = v_placed
         entry["STATUS"] = "SUCCESS"

@@ -185,6 +185,7 @@ def _stage_shrub_cover(ctx: dict[str, Any], p: dict[str, Any], base: Path) -> di
         max_tries=int(_required(p, "max_tries", "shrub_cover")),
         pattern=str(p.get("pattern", "random")),
         compute_max_width=bool(p.get("compute_max_width", True)),
+        min_max_width=float(p.get("min_max_width", 0.0)),
         seed=int(p.get("seed", 0)),
     )
     return {"shrub_list": shrub_list, "shrubs_planned": int(len(shrub_list))}

@@ -189,3 +189,22 @@ def test_place_zero_point_guard_drops_shrub(tmp_path: Path) -> None:
     assert len(db) == 0
     log = json.loads((tmp_path / "shrub_placement_log.json").read_text())
     assert log["entries"][0]["STATUS"] == "DROPPED_NO_POINTS"
+
+
+def test_cover_min_max_width_rejects_tight_spots(tmp_path: Path) -> None:
+    """Candidate points whose available space is below min_max_width are
+    rejected and retried elsewhere."""
+    tree_db = make_tree_db()
+    tree_db.loc[0, "X"] = 10.0
+    tree_db.loc[0, "Y"] = 10.0
+    common = dict(
+        target_cover=1.0, cell_resolution=2.0, tree_distance=0.5, max_tries=8, seed=3,
+    )
+    loose = run_shrub_cover_stage(tmp_path / "loose", CIRC, tree_db, 0.0, **common)
+    strict = run_shrub_cover_stage(
+        tmp_path / "strict", CIRC, tree_db, 0.0, min_max_width=1.0, **common
+    )
+    # every strict shrub keeps at least 1 m of space to mask edge / boundary
+    assert (strict["MAX_WIDTH"] >= 1.0 - 1e-9).all()
+    # the loose run accepts points the strict run rejects
+    assert (loose["MAX_WIDTH"] < 1.0).any()

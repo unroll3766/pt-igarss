@@ -64,14 +64,17 @@ def test_voxel_infill_sparse_shell_needs_gap_closing() -> None:
                 ]
             )
     pts = np.array(pts)
-    assert voxel_infill_volume(pts, voxel=0.05) < 0.05  # leaks
+    assert voxel_infill_volume(pts, voxel=0.05, close_gaps=False) < 0.05  # leaks
     volume = voxel_infill_volume(pts, voxel=0.05, close_gaps=True)
     assert 0.5 < volume < 1.5
 
 
 def test_voxel_infill_open_surface_low_volume() -> None:
-    """A flat sheet encloses no interior."""
+    """A flat sheet encloses no interior. Without gap closing it reports ~0;
+    with gap closing the dilated slab can report up to ~one layer of
+    spurious volume (documented limitation for open surfaces)."""
     axis = np.linspace(0.0, 1.0, 20)
     gx, gy = np.meshgrid(axis, axis)
     pts = np.column_stack([gx.ravel(), gy.ravel(), np.zeros(gx.size)])
-    assert voxel_infill_volume(pts, voxel=0.05) < 0.05
+    assert voxel_infill_volume(pts, voxel=0.05, close_gaps=False) < 0.05
+    assert voxel_infill_volume(pts, voxel=0.05, close_gaps=True) < 0.2

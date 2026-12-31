@@ -61,21 +61,46 @@ class GridIndex:
         return out
 
 
-def voxel_infill_volume(xyz: np.ndarray, voxel: float, close_gaps: bool = False) -> float:
+def _dilate(mask: np.ndarray, diagonals: bool) -> np.ndarray:
+    """Binary dilation by one voxel; 26-neighbourhood if `diagonals`, else
+    6-neighbourhood (face-adjacent only)."""
+    out = mask.copy()
+    dims = mask.shape
+    offsets = [
+        (di, dj, dk)
+        for di in (-1, 0, 1)
+        for dj in (-1, 0, 1)
+        for dk in (-1, 0, 1)
+        if (di, dj, dk) != (0, 0, 0) and (diagonals or abs(di) + abs(dj) + abs(dk) == 1)
+    ]
+    for di, dj, dk in offsets:
+        shifted = np.zeros_like(mask)
+        src = [slice(max(0, -d), min(s, s - d)) for d, s in zip((di, dj, dk), dims)]
+        dst = [slice(max(0, d), min(s, s + d)) for d, s in zip((di, dj, dk), dims)]
+        shifted[tuple(dst)] = mask[tuple(src)]
+        out |= shifted
+    return out
+
+
+def voxel_infill_volume(xyz: np.ndarray, voxel: float, close_gaps: bool = True) -> float:
     """Solid volume enclosed by a surface point sample, estimated by
     voxelized infill: voxelize the points, flood-fill the exterior from the
-    grid border through unoccupied voxels, and count the remaining
-    (interior) voxels times the voxel volume. `xyz` may be in any frame;
-    the estimate is translation-invariant.
+    grid border through unoccupied voxels, and count the enclosed voxels
+    times the voxel volume. `xyz` may be in any frame; the estimate is
+    translation-invariant.
 
-    The flood fill leaks through gaps between sample points when their
-    spacing exceeds the voxel size. With `close_gaps=True` the occupied set
-    is dilated by one voxel (26-neighbourhood) to form the flood barrier,
-    which closes gaps up to ~2 voxels; the interior count still excludes
-    only the original occupied voxels, so the estimate stays within roughly
-    half a voxel layer of the true volume either way. Use dense surface
-    samples (spacing <= voxel/2) with close_gaps=False for the spec-faithful
-    estimate.
+    Point-sampled surfaces only block a face-connected flood where their
+    voxels are face-connected, which sample spacing does not guarantee. With
+    `close_gaps=True` (default) the flood barrier is the occupied set dilated
+    by one voxel (26-neighbourhood), closing gaps up to ~2 voxels. The count
+    excludes the original occupied voxels and the barrier's outer ring
+    (voxels face-adjacent to the exterior), which keeps the estimate within
+    roughly half a voxel layer of the true volume for closed surfaces.
+    Limitation: open surfaces (e.g. a shrub half-eaten by tree removal) can
+    report up to ~one dilation layer of spurious volume. With
+    close_gaps=False the barrier is the raw occupied set; use that only with
+    dense samples (spacing <= voxel/2), which can still leak through
+    edge/corner contacts.
     """
     if voxel <= 0:
         raise ValueError(f"voxel must be positive, got {voxel}")
@@ -89,21 +114,7 @@ def voxel_infill_volume(xyz: np.ndarray, voxel: float, close_gaps: bool = False)
     idx = np.floor((xyz - lo) / voxel).astype(np.int64)
     idx = np.clip(idx, 0, dims - 1)
     occupied[idx[:, 0], idx[:, 1], idx[:, 2]] = True
-    if close_gaps:
-        dilated = occupied.copy()
-        for di in (-1, 0, 1):
-            for dj in (-1, 0, 1):
-                for dk in (-1, 0, 1):
-                    if di == dj == dk == 0:
-                        continue
-                    shifted = np.zeros_like(occupied)
-                    src = [slice(max(0, -d), min(s, s - d)) for d, s in zip((di, dj, dk), dims)]
-                    dst = [slice(max(0, d), min(s, s + d)) for d, s in zip((di, dj, dk), dims)]
-                    shifted[tuple(dst)] = occupied[tuple(src)]
-                    dilated |= shifted
-        barrier = dilated
-    else:
-        barrier = occupied
+    barrier = _dilate(occupied, diagonals=True) if close_gaps else occupied
 
     exterior = np.zeros(tuple(dims), dtype=bool)
     queue: deque[tuple[int, int, int]] = deque()
@@ -134,5 +145,5 @@ def voxel_infill_volume(xyz: np.ndarray, voxel: float, close_gaps: bool = False)
                 if not barrier[a, b, c] and not exterior[a, b, c]:
                     exterior[a, b, c] = True
                     queue.append((a, b, c))
-    interior = ~occupied & ~exterior
+    interior = ~occupied & ~_dilate(exterior, diagonals=False)
     return float(interior.sum()) * voxel**3

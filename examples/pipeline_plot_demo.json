@@ -1,0 +1,70 @@
+{
+  "output_dir": "outputs/plot_demo",
+  "pipeline": [
+    {
+      "type": "tree_list",
+      "csv": "plot_demo_tree_list.csv",
+      "config": "plot_demo_tree_list_config.json"
+    },
+    {
+      "type": "generate",
+      "generator": "lpy",
+      "dictionary": "sst_demo_dictionary.json",
+      "params": {"seed": 42}
+    },
+    {
+      "type": "terrain",
+      "dtm": "random",
+      "relief_m": 8.0,
+      "patch_scale_m": 12.0,
+      "cell_size_m": 0.25,
+      "base_z": 0.0,
+      "density": 6.0,
+      "seed": 42
+    },
+    {
+      "type": "placement",
+      "seed": 42
+    },
+    {
+      "type": "trimming",
+      "clearance_tolerance": 0.0,
+      "seed": 42
+    },
+    {
+      "type": "shrub_cover",
+      "target_cover": 0.5,
+      "cell_resolution": 15.0,
+      "tree_distance": 1.0,
+      "max_tries": 5,
+      "min_max_width": 0.5,
+      "seed": 42
+    },
+    {
+      "type": "shrub_generate",
+      "length_range": [0.8, 1.0],
+      "width_range": [0.8, 1.0],
+      "height_range": [0.5, 0.7],
+      "surface_complexity": 0.15,
+      "points_per_m2": 130.0,
+      "voxel_size": 0.05,
+      "seed": 42
+    },
+    {
+      "type": "shrub_place",
+      "proximity_tolerance": 0.05,
+      "voxel_size": 0.05
+    },
+    {
+      "type": "grass",
+      "density": 1.0,
+      "height_range": [0.05, 0.25],
+      "vigor_patch_scale": 8.0,
+      "canopy_attenuation": 0.5,
+      "candidate_density": 45.0,
+      "voxel_size": 0.1,
+      "proximity_tolerance": 0.05,
+      "seed": 42
+    }
+  ]
+}
