@@ -3,23 +3,28 @@
 A minimal, modular, PDAL-inspired framework for generating synthetic forest
 stands in 3D. Design doc: [`pt_refactor.md`](pt_refactor.md). License: MIT.
 
-**Status: v0.1 vertical slice + tree trimming working, driven by a JSON
-pipeline.** Module registry, generator contract, tree-list loader, SWC
-skeleton I/O, LAZ point-cloud I/O, flat-plane terrain, the generation ->
-placement pipeline, and the tree trimming submodule are implemented and
-tested; `examples/run_pipeline.py` runs a user-supplied JSON pipeline spec
-(PDAL-style stage array) that generates trees from a tree list, places them
-on a plane, optionally trims intersecting crowns, and writes the full output
-set (see below). Tree generators are external, user-provided modules behind
-an agnostic contract, parameterized per tree code by a user-supplied
-tree-code dictionary; the bundled stub exists to exercise the framework,
-and an LPy adapter with stochastic generic + fir presets (foliage
-included) drives an external openalea.lpy install (dedicated env, see
-below); both presets were tuned 2026-12-27 against the old-repo SST demo
-(see `examples/pipeline_sst_demo.json` and `examples/sst_demo_dictionary.json`);
+**Status: v0.1 vertical slice + tree trimming + terrain/vegetation modules
+working, driven by a JSON pipeline.** Module registry, generator contract,
+tree-list loader, SWC skeleton I/O, LAZ point-cloud I/O, flat-plane and
+random-DTM terrain, the generation -> placement pipeline, the tree trimming
+submodule, and the shrub (cover/generate/place) and grass modules are
+implemented and tested; `examples/run_pipeline.py` runs a user-supplied JSON
+pipeline spec (PDAL-style stage array) that generates trees from a tree
+list, places them on terrain, optionally trims intersecting crowns, adds
+shrubs and grass, and writes the full output set (see below). Tree
+generators are external, user-provided modules behind an agnostic contract,
+parameterized per tree code by a user-supplied tree-code dictionary; the
+bundled stub exists to exercise the framework, and an LPy adapter with
+stochastic generic + fir presets (foliage included) drives an external
+openalea.lpy install (dedicated env, see below); both presets were tuned
+2026-12-27 against the old-repo SST demo (see
+`examples/pipeline_sst_demo.json` and `examples/sst_demo_dictionary.json`);
 the demo dictionary was texture-retuned 2026-12-30 (per-class sampling
 density factors + leaf-count template parameter) to match SST point texture.
-Not yet built: DTM terrain, plot database, further generator
+A full old-repo-style plot demo (4-tree list, random DTM, trimming, shrubs,
+grass — `examples/pipeline_plot_demo.json`, validated against the old repo's
+`examples/plot_demo`) was run 2026-12-30; outputs land in `outputs/plot_demo/`
+(gitignored). Not yet built: plot database, woody debris, further generator
 adapters; trimming spatial indexing is open.
 
 ## Environment
@@ -237,9 +242,13 @@ Stage types (implemented in `pt_igarss/pipeline_runner.py`):
 | :---- | :---- | :---- | :---- |
 | `tree_list` | `csv`, `config` | `max_trees` | tree list, plot geometry |
 | `generate` | `generator` | `dictionary`, `params` | raw tree DB |
-| `terrain` | — (needs plot geometry from `tree_list`) | `density`, `plane_z`, `horizontal_jitter`, `vertical_jitter`, `seed` | ground level |
+| `terrain` | — (needs plot geometry from `tree_list`) | `density`, `plane_z`, `horizontal_jitter`, `vertical_jitter`, `dtm` (`"plane"` or `"random"` + `relief_m`, `patch_scale`, `cell_size`, `base_z`), `seed` | ground level / DTM |
 | `placement` | — (needs `generate` + `terrain`) | `seed` | placed tree DB |
 | `trimming` | — (needs `placement`) | `source_stage`, `clearance_tolerance`, `seed` | trimmed tree DB |
+| `shrub_cover` | `target_cover`, `cell_resolution`, `tree_distance`, `max_tries` | `min_max_width`, `pattern` (random only), `seed` | shrub list |
+| `shrub_generate` | — (needs `shrub_cover`) | `length_range`, `width_range`, `height_range`, `surface_complexity`, `points_per_m2`, `voxel_size`, `seed` | shrub DB + points |
+| `shrub_place` | — (needs `shrub_generate` + scene) | `proximity_tolerance`, `seed` | plot scene + shrubs |
+| `grass` | `density`, `height_range`, `vigor_patch_scale`, `canopy_attenuation`, `candidate_density`, `voxel_size` | `proximity_tolerance`, `seed` | plot scene + grass |
 
 Path resolution: input paths (`csv`, `config`, `dictionary`) resolve
 relative to the pipeline file's directory; `output_dir` resolves against
@@ -248,7 +257,15 @@ before `generate`) raise a `ValueError` naming the stage.
 
 See `examples/pipeline.example.json` (stub generator) and
 `examples/pipeline_lpy.example.json` (LPy + dictionary + trimming) for
-complete specs.
+complete specs. `examples/pipeline_plot_demo.json` is a full nine-stage
+demo (LPy trees on a random DTM, trimming, shrubs, grass) mirroring the old
+repo's `examples/plot_demo`; run it from the repo root with the LPy env
+(takes ~10-20 min):
+
+```bash
+/home/theo/miniconda3/envs/pt-igarss-lpy/bin/python \
+    examples/run_pipeline.py examples/pipeline_plot_demo.json
+```
 
 ## Tree-code dictionary
 

@@ -462,3 +462,58 @@ suites.
   example run not yet executed (exceeds 300 s command limit; background
   launch blocked by approval layer) — pending owner go-ahead. First
   occurrence.
+
+## 2026-12-30 (plot demo mirror: DTM terrain + shrub/grass modules + full run)
+
+- New modules unit-tested: test_terrain.py (+7: diamond-square determinism,
+  GridField bilinear elevation, random-DTM relief bounds), test_spatial.py
+  (GridIndex radius queries vs brute force; voxel_infill_volume sphere +6%
+  at voxel 0.05, ellipsoid probe 0.275 vs primitive 0.251), test_shrubs.py
+  (9: cover cell eligibility, tree exclusion mask DBH/2+tree_distance,
+  min_max_width sliver rejection, ellipsoid z_local>=0 contract, lump-noise
+  determinism, place-stage drape/zero-point guard), test_grass.py (5:
+  Bernoulli thinning rate, u^2 height bias, attenuation^n, proximity
+  removal). Suites green: main env 146 passed + 1 skipped; lpy env
+  167 passed. First occurrence.
+- DTM-aware placement verified (test_pipeline.py +1): per-tree base_z =
+  min DTM under base disc (center + 16 rim points); below-ground trim
+  tested against the continuous DTM surface, not the sampled ground cloud.
+- voxel_infill_volume rewritten after white-noise shrub surfaces made the
+  plain flood fill leak: dilated (26-neighborhood) flood barrier + outer-ring
+  trim; close_gaps default True. Known limitation (documented in code):
+  open surfaces can report ~1 spurious voxel layer; sparse-survivor
+  recompute (VOLUME_PLACED) is a rough lower bound, not a true volume.
+- Shrub radial noise changed from white noise to a smooth lump field
+  (plane waves in direction space, drawn once per shrub, shared by volume
+  probe and cloud) — white noise made voxel infill leak and gave spiky
+  surfaces. First occurrence.
+- Full 9-stage demo executed via checkpointed staged driver
+  (/tmp/pt_lpy_tune/run_demo_staged.py, pickle ctx; per-tree LPy generate
+  calls identical to in-process run since LPy reseeds per generate()).
+  Spec: examples/pipeline_plot_demo.json (seed 42, circular R15 plot,
+  4-tree list mirroring old repo plot_demo.csv, random DTM relief 8 m,
+  shrubs target cover 0.5, grass density 1.0). Outputs in
+  outputs/plot_demo/ (gitignored, 1.1 MB, 47 files). First occurrence.
+- Validation vs old repo examples/plot_demo (script
+  /tmp/pt_lpy_tune/validate_demo.py, laspy in ssf env): total points
+  26360 vs 26970; class counts ground 4241 vs 4241 (exact), trunk 1809 vs
+  1846, branch 790 vs 654, foliage 7336 vs 7988, shrub 549 vs 600, grass
+  11635 vs 11641; class fractions within ~2 pp on every class. Per-tree vs
+  SST reference: n 2663/3149/2366/1777 vs 2757/3328/2560/1843; foliage
+  frac 0.747/0.708/0.720/0.794 vs 0.754/0.791/0.715/0.787; realized HT
+  22.26/23.71/19.11/16.40 vs inventory 22.72/24.06/19.20/16.48 (~2% under,
+  seed-42 jitter; SST pins +/-1%). Shrubs 0.95x0.89x0.67 and 0.94x0.94x0.54
+  vs old 0.89-0.91 w / 0.55-0.60 h; V_PRIMITIVE 0.298/0.248 vs old
+  0.248/0.239. Grass volume 11.06 m3 vs old 10.54. Trimming intersections
+  0. Render /tmp/pt_lpy_tune/plot_demo_compare.png (old vs new, front+top
+  by class) inspected: trees/shrubs/grass/DTM all present and comparable.
+- KNOWN DIFFERENCES vs old demo (verified, not defects in new code): (1)
+  old demo cloud populates only ~18x15 m of its declared R15 plot (its DTM
+  asc covers x[-10.1,10.1] y[-8.6,8.6]) while the new demo covers the full
+  30 m disc — declared plot geometry matches (R15, area 706.86 m2, same
+  tree positions) but per-area densities differ (~2.5x denser in old);
+  (2) surface codes shrub=4/grass=5 (provisional) vs old demo's 8/9;
+  (3) SHRUB_ID/tree_id extra LAZ dimensions deferred (point-cloud schema
+  parked); (4) shrub pattern random-only (uniform/clustered semantics TBD
+  in design doc); (5) realized HT ~2% under inventory (LPy jitter vs SST
+  pinning). First occurrence.
